@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Monopoli Nusantara – Edisi Sambat Nasional | Menacepoly 3D</title>
+  <meta name="description" content="Permainan papan 3D Monopoli Nusantara Edisi Sambat Nasional — bangun Ruko &amp; Menara Sultan, lelang properti, tukar guling aset, dan hindari panggilan KPK melawan AI cerdas atau teman secara lokal &amp; online!">
+  <meta name="theme-color" content="#09111a">
+  <meta property="og:title" content="Monopoli Nusantara – Edisi Sambat Nasional">
+  <meta property="og:description" content="Board game 3D Nusantara penuh humor satir: bangun Ruko, lelang properti, tukar guling, dan kuasai Proyek IKN!">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310202d'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23e5ab31' stroke-width='3'/%3E%3Crect x='14' y='16' width='36' height='6' rx='2' fill='%23c8102e'/%3E%3Crect x='14' y='22' width='36' height='6' rx='2' fill='%23f4efe4'/%3E%3Ctext x='32' y='50' text-anchor='middle' font-family='Georgia,serif' font-weight='900' font-size='26' fill='%23e5ab31'%3EM%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,800;9..144,900&family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 3D Tabletop Stage -->
+    <main id="stage" aria-label="Arena Papan 3D Monopoli Nusantara">
+      <canvas id="board-canvas" aria-label="Papan 3D Monopoli Nusantara"></canvas>
+
+      <div id="webgl-fallback" hidden>
+        <div>
+          <h2 style="font-family:var(--font-display);margin:0 0 8px;">Grafik 3D WebGL Tidak Tersedia</h2>
+          <p style="color:var(--text-muted);margin:0;">Aktifkan akselerasi perangkat keras browser Anda atau gunakan Chrome/Edge/Firefox terbaru untuk memainkan papan 3D.</p>
+        </div>
+      </div>
+
+      <!-- Top Floating HUD -->
+      <header id="hud-top">
+        <div class="hud-left">
+          <div id="turn-pill" class="turn-pill" hidden>
+            <span id="turn-swatch" class="turn-swatch"></span>
+            <span id="turn-pill-text" class="turn-pill-text">Giliran Pemain</span>
+            <span id="doubles-tag" class="doubles-tag" hidden>KEMBAR!</span>
+          </div>
+          <div id="pot-pill" class="pot-pill" hidden title="Dana Rebahan Jackpot — mendarat di Rebahan untuk memborong semua!">
+            <span>😴 Dana Rebahan</span>
+            <strong id="pot-val">Rp0 jt</strong>
+          </div>
+        </div>
+
+        <div class="hud-tools">
+          <button id="btn-speed" class="icon-btn speed-btn" title="Kecepatan animasi (1× / 2×)">1×</button>
+          <button id="btn-mute" class="icon-btn" title="Suara (On/Off)" aria-label="Toggle suara">🔊</button>
+          <button id="btn-theme" class="icon-btn" title="Ganti tema (Malam Jakarta / Siang Kertas)" aria-label="Ganti tema">☀️</button>
+          <button id="btn-rules" class="icon-btn" title="Cara Main &amp; Pintasan Keyboard" aria-label="Panduan permainan">❓</button>
+          <button id="btn-fullscreen" class="icon-btn" title="Layar penuh" aria-label="Layar penuh">⛶</button>
+          <button id="btn-menu" class="icon-btn" title="Kembali ke Lobi / Mulai Baru" aria-label="Menu Lobi">☰</button>
+        </div>
+      </header>
+
+      <!-- Floating Toasts -->
+      <div id="toast-layer" aria-live="polite"></div>
+
+      <!-- Slide-in Property Title Deed Inspector / Purchase Card -->
+      <section id="deed-panel" aria-label="Sertifikat Properti" hidden>
+        <div id="deed-header" class="deed-header">
+          <div>
+            <div id="deed-kicker" class="deed-kicker">Sertifikat Hak Milik</div>
+            <div id="deed-title" class="deed-title">Proyek IKN</div>
+          </div>
+          <button id="deed-close" class="deed-close" aria-label="Tutup kartu properti">✕</button>
+        </div>
+        <div id="deed-body" class="deed-body"></div>
+      </section>
+
+      <!-- Online Emotes Bar -->
+      <div id="emote-bar" hidden aria-label="Kirim reaksi cepat">
+        <button class="emote-btn" data-emote="😂" title="Ngakak">😂</button>
+        <button class="emote-btn" data-emote="😭" title="Sambat">😭</button>
+        <button class="emote-btn" data-emote="💸" title="Dompet jebol">💸</button>
+        <button class="emote-btn" data-emote="🔥" title="Panas!">🔥</button>
+        <button class="emote-btn" data-emote="🫡" title="Siap bos">🫡</button>
+      </div>
+
+      <!-- Bottom HUD: Hover Tooltip & Camera Presets -->
+      <footer id="hud-bottom">
+        <div id="board-tip">Seret papan untuk memutar · Gulir untuk zoom · Klik petak untuk detail sertifikat</div>
+        <div class="cam-strip" role="group" aria-label="Sudut kamera">
+          <button class="cam-chip active" data-cam="iso" title="Kamera Isometrik [1]">Iso</button>
+          <button class="cam-chip" data-cam="top" title="Kamera Atas [2]">Atas</button>
+          <button class="cam-chip" data-cam="cinematic" title="Kamera Sinematik [3]">Sinema</button>
+          <button class="cam-chip" data-cam="reset" title="Reset Kamera [R]">↺</button>
+        </div>
+      </footer>
+    </main>
+
+    <!-- Right Control Sidebar -->
+    <aside id="sidebar" aria-label="Panel Kontrol Permainan">
+      <div class="brand-bar">
+        <div>
+          <h1 class="brand-title">MONOPOLI NUSANTARA</h1>
+          <span class="brand-sub">Edisi Sambat Nasional · Menacepoly 3D</span>
+        </div>
+        <div id="round-badge" class="round-badge">Putaran #1</div>
+      </div>
+
+      <section id="player-list" aria-label="Daftar Pemain"></section>
+
+      <div id="status-box" aria-live="polite">
+        <span id="status-text">Siap-siap, gaji UMR menanti.</span>
+        <div id="dice-readout" class="dice-readout" hidden>
+          <span id="die-a" class="die-face">3</span>
+          <span id="die-b" class="die-face">4</span>
+        </div>
+      </div>
+
+      <section id="action-dock" aria-label="Aksi Giliran">
+        <div class="action-primary-row">
+          <button id="btn-roll" class="btn btn-gold" hidden>🎲 Lempar Dadu <span class="kbd">Space</span></button>
+          <button id="btn-buy" class="btn btn-jade" hidden>💰 Beli <span class="kbd">B</span></button>
+          <button id="btn-skip" class="btn btn-ghost" hidden>🔨 Lelang / Lewati <span class="kbd">S</span></button>
+          <button id="btn-end-turn" class="btn btn-gold" hidden>➡️ Akhiri Giliran <span class="kbd">Space</span></button>
+          <button id="btn-jail-opts" class="btn btn-crimson" hidden>⚖️ Opsi KPK <span class="kbd">Space</span></button>
+          <button id="btn-debt-rescue" class="btn btn-crimson" hidden>⚠️ Cairkan Aset (Hutang!)</button>
+        </div>
+        <div class="action-secondary-row">
+          <button id="btn-manage" class="btn btn-ghost btn-sm">
+            🏗️ Kelola Aset <span class="kbd">M</span>
+            <span id="buildable-badge" class="btn-badge" hidden>!</span>
+          </button>
+          <button id="btn-trade" class="btn btn-ghost btn-sm">🤝 Tukar Guling <span class="kbd">T</span></button>
+        </div>
+      </section>
+
+      <section class="log-panel" aria-label="Riwayat Permainan">
+        <div class="log-head">
+          <span>Riwayat Sambat</span>
+          <span id="log-count">0 kejadian</span>
+        </div>
+        <div id="event-log"></div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ========================================================================
+       LOBBY / SETUP OVERLAY (Floats cleanly over live orbiting 3D board)
+       ======================================================================== -->
+  <div id="lobby-screen" role="dialog" aria-modal="true" aria-labelledby="lobby-heading">
+    <div class="lobby-card">
+      <div class="lobby-hero">
+        <div>
+          <h2 id="lobby-heading">Monopoli Nusantara</h2>
+          <p>Edisi Sambat Nasional · Bangun Ruko, Kuasai Proyek IKN, Hindari KPK</p>
+        </div>
+        <div class="lobby-top-actions">
+          <button id="lobby-theme-btn" class="icon-btn" title="Ganti tema">☀️</button>
+          <button id="lobby-rules-btn" class="icon-btn" title="Cara Main">❓</button>
+        </div>
+      </div>
+
+      <!-- Auto-saved match resume banner -->
+      <div id="resume-banner" class="resume-banner" hidden>
+        <div class="resume-info">
+          <strong>Permainan Tersimpan Ditemukan</strong>
+          <span id="resume-summary">Putaran #1</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-resume" class="btn btn-gold btn-sm">Lanjutkan</button>
+          <button id="btn-discard-save" class="icon-btn" title="Hapus simpanan">✕</button>
+        </div>
+      </div>
+
+      <!-- Game Mode Tabs -->
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-tab active" data-mode="solo" role="tab" aria-selected="true">Solo vs Bot</button>
+        <button class="mode-tab" data-mode="local" role="tab" aria-selected="false">Main Bareng (1 Layar)</button>
+        <button class="mode-tab" data-mode="online" role="tab" aria-selected="false">Online (P2P)</button>
+      </div>
+
+      <!-- SOLO CONFIG -->
+      <div id="tab-solo" class="mode-pane">
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label class="field-label" for="solo-name">Namamu</label>
+            <input id="solo-name" class="input" type="text" maxlength="14" value="Pemain" placeholder="Namamu">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="solo-bots">Jumlah Lawan Bot</label>
+            <select id="solo-bots" class="select">
+              <option value="1">1 Bot (Duel 1v1)</option>
+              <option value="2">2 Bot (3 Pemain)</option>
+              <option value="3" selected>3 Bot (4 Pemain Penuh)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group" style="margin-top:10px;">
+          <span class="field-label">Pilih Pion 3D</span>
+          <div id="solo-token-grid" class="token-grid"></div>
+        </div>
+
+        <div class="form-grid-2" style="margin-top:10px;">
+          <div class="field-group">
+            <span class="field-label">Warna Pion</span>
+            <div id="solo-color-row" class="color-row"></div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ai-level">Kecerdasan Bot</label>
+            <select id="ai-level" class="select">
+              <option value="santuy">Santuy (Mudah)</option>
+              <option value="licik" selected>Licik (Seimbang)</option>
+              <option value="sultan">Sultan (Tantangan)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- PASS & PLAY CONFIG -->
+      <div id="tab-local" class="mode-pane" hidden>
+        <div class="field-group">
+          <div class="field-label">
+            <span>Kursi Pemain (2–4 Pemain di 1 Perangkat)</span>
+            <button id="btn-add-seat" class="mini-btn">+ Tambah Kursi</button>
+          </div>
+          <div id="local-seat-list" class="seat-list"></div>
+        </div>
+      </div>
+
+      <!-- ONLINE P2P CONFIG -->
+      <div id="tab-online" class="mode-pane" hidden>
+        <div class="online-box">
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="online-name">Nama Tampilan</label>
+              <input id="online-name" class="input" type="text" maxlength="14" value="Pemain" placeholder="Namamu">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="online-code">Kode Ruang</label>
+              <input id="online-code" class="input" type="text" maxlength="8" placeholder="Mis: SMB42" style="text-transform:uppercase;font-family:var(--font-mono);">
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Pilih Pion 3D</span>
+            <div id="online-token-grid" class="token-grid"></div>
+          </div>
+
+          <div id="online-connect-btns" class="form-grid-2">
+            <button id="btn-host-room" class="btn btn-gold">🏠 Buat Ruang Baru</button>
+            <button id="btn-join-room" class="btn btn-ghost">🔗 Gabung Ruang</button>
+          </div>
+
+          <div id="online-waiting" hidden>
+            <div class="room-code-display">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Kode Ruang Aktif</div>
+                <div id="active-room-code" class="room-code-val">-----</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button id="btn-copy-link" class="btn btn-gold btn-sm">📋 Salin Tautan</button>
+                <button id="btn-leave-room" class="btn btn-ghost btn-sm">Keluar</button>
+              </div>
+            </div>
+            <div class="field-label" style="margin-top:8px;">Pemain di Ruang</div>
+            <div id="online-roster" class="roster-list"></div>
+            <label id="online-fill-wrap" class="rule-check" style="margin-top:8px;">
+              <input id="online-fill-bots" type="checkbox" checked> Isi kursi kosong dengan Bot
+            </label>
+          </div>
+
+          <div id="online-hint" class="hint-text">Main langsung via WebRTC P2P — tanpa registrasi akun.</div>
+        </div>
+      </div>
+
+      <!-- PRESETS & HOUSE RULES (Shared across Solo / Local / Online Host) -->
+      <div id="rules-config-wrap">
+        <div class="field-group">
+          <span class="field-label">Mode Aturan</span>
+          <div id="preset-grid" class="preset-grid"></div>
+        </div>
+        <div class="toggle-row" style="margin-top:9px;">
+          <label class="rule-check"><input id="rule-pot" type="checkbox"> 😴 Dana Rebahan Jackpot</label>
+          <label class="rule-check"><input id="rule-auction" type="checkbox" checked> 🔨 Lelang Properti</label>
+          <label class="rule-check"><input id="rule-even" type="checkbox" checked> 🏗️ Bangun Merata</label>
+        </div>
+      </div>
+
+      <div class="lobby-cta-bar">
+        <button id="btn-start-game" class="btn btn-gold" style="padding:13px 16px;font-size:15px;">🎲 Mulai Permainan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: KARTU NASIB / DANA RAKYAT (3D Flip Reveal)
+       ======================================================================== -->
+  <div id="card-modal" class="modal-overlay" hidden role="dialog" aria-modal="true">
+    <div class="card-stage">
+      <div id="drawn-card-box" class="drawn-card deck-chance">
+        <div id="card-deck-label" class="drawn-card-deck">KARTU NASIB</div>
+        <div id="card-icon" class="drawn-card-icon">🃏</div>
+        <h3 id="card-title">Judul Kartu</h3>
+        <p id="card-text">Isi kartu satir Nusantara.</p>
+        <div id="card-tag" class="drawn-card-tag">+Rp100 jt</div>
+        <div>
+          <button id="btn-card-ack" class="btn btn-gold" style="width:100%;">Terima Nasib <span class="kbd">Space</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: KELOLA ASET & DEBT RESCUE (Build / Sell / Mortgage / Unmortgage)
+       ======================================================================== -->
+  <div id="manage-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="manage-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="manage-title">🏗️ Kelola Aset &amp; Bangunan</h3>
+        <button id="btn-manage-close" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+      <div id="manage-body" class="modal-body"></div>
+      <div id="manage-foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: LIVE AUCTION (Lelang Terbuka)
+       ======================================================================== -->
+  <div id="auction-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="auction-title">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <h3 id="auction-title">🔨 Lelang Terbuka</h3>
+        <span id="auction-timer-text" class="round-badge">9 dtk</span>
+      </div>
+      <div id="auction-body" class="modal-body"></div>
+      <div id="auction-foot" class="modal-foot" style="flex-wrap:wrap;justify-content:stretch;"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: TUKAR GULING (Trading & Incoming Human Trade Review)
+       ======================================================================== -->
+  <div id="trade-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="trade-title">
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h3 id="trade-title">🤝 Tukar Guling Aset</h3>
+        <button id="btn-trade-close" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+      <div id="trade-body" class="modal-body"></div>
+      <div id="trade-foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: JAIL / KPK OPTIONS
+       ======================================================================== -->
+  <div id="jail-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="jail-title">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <h3 id="jail-title">🕴️ Ruang Pemeriksaan KPK</h3>
+        <button id="btn-jail-close" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+      <div id="jail-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: PLAYER PORTFOLIO INSPECTOR
+       ======================================================================== -->
+  <div id="player-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="player-modal-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="player-modal-title">Portofolio Pemain</h3>
+        <button id="btn-player-close" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+      <div id="player-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: RULES & KEYBOARD SHORTCUTS
+       ======================================================================== -->
+  <div id="rules-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="rules-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="rules-title">📖 Panduan Monopoli Nusantara</h3>
+        <button id="btn-rules-close" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="rules-grid">
+          <div class="rule-block">
+            <h4>🏗️ Ruko &amp; Menara Sultan</h4>
+            <p>Kuasai seluruh properti dalam 1 warna (Monopoli) untuk menggandakan sewa dasar dan mulai membangun <b>1–4 Ruko</b> hingga <b>Menara Sultan</b> langsung di papan 3D!</p>
+          </div>
+          <div class="rule-block">
+            <h4>🎲 Dadu Kembar &amp; KPK</h4>
+            <p>Dadu kembar memberi <b>+1 lemparan bonus</b>. Hati-hati: 3× kembar berturut-turut membuatmu diciduk KPK! Di KPK, kamu bisa bayar Rp50 jt, pakai <b>Kartu Orang Dalam</b>, atau coba dadu kembar (maks 3 giliran).</p>
+          </div>
+          <div class="rule-block">
+            <h4>🔨 Lelang &amp; Tukar Guling</h4>
+            <p>Properti yang dilewati dapat masuk <b>Lelang Terbuka</b> — rebut dengan harga miring! Gunakan <b>Tukar Guling</b> untuk melengkapi monopoli dengan lawan atau bot cerdas.</p>
+          </div>
+          <div class="rule-block">
+            <h4>🏦 Gadai &amp; Selamat dari Bangkrut</h4>
+            <p>Saldo minus? Jual Ruko atau <b>Gadai properti</b> (50% harga) sebelum dinyatakan bangkrut. Tebus kembali kapan saja (+10% bunga).</p>
+          </div>
+        </div>
+        <div class="rule-block">
+          <h4>⌨️ Pintasan Keyboard &amp; Kamera 3D</h4>
+          <p><b>Space</b>: Lempar Dadu / Akhiri Giliran / Tutup Kartu · <b>B</b>: Beli · <b>S</b>: Lelang/Lewati · <b>M</b>: Kelola Aset · <b>T</b>: Tukar Guling · <b>1 / 2 / 3 / R</b>: Sudut Kamera · <b>Klik petak 3D</b> untuk membuka Sertifikat Hak Milik.</p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-rules-ok" class="btn btn-gold">Mengerti, Siap Main!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: VICTORY & MATCH ANALYTICS
+       ======================================================================== -->
+  <div id="victory-modal" class="modal-overlay" hidden role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div id="victory-body" class="modal-body"></div>
+      <div class="modal-foot">
+        <button id="btn-victory-lobby" class="btn btn-ghost">Ke Lobi</button>
+        <button id="btn-victory-rematch" class="btn btn-gold">🎲 Main Lagi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (works seamlessly over HTTPS GitHub Pages, localhost, and file://) -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script defer src="js/data.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/board3d.js"></script>
+  <script defer src="js/ai.js"></script>
+  <script defer src="js/multiplayer.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
