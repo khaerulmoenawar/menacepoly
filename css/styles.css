@@ -78,6 +78,39 @@
   color-scheme: light;
 }
 
+:root[data-theme="sunset"] {
+  /* Senja Bali (Warm Golden-Hour Terracotta & Mahogany Dusk) */
+  --bg-app: #180c0d;
+  --bg-stage: radial-gradient(ellipse at 32% 20%, #5c2a21 0%, #2a1314 55%, #12080a 100%);
+  --surface: rgba(34, 17, 17, 0.92);
+  --surface-solid: #231112;
+  --surface-raised: #301818;
+  --surface-inset: rgba(16, 7, 8, 0.62);
+  --surface-hover: rgba(244, 180, 96, 0.1);
+  --backdrop: rgba(14, 6, 7, 0.68);
+
+  --border: rgba(246, 188, 114, 0.19);
+  --border-strong: rgba(246, 188, 114, 0.38);
+
+  --text: #fbf3e6;
+  --text-soft: #dbc8b6;
+  --text-muted: #a98e82;
+
+  --gold: #f0b13b;
+  --gold-deep: #be7f14;
+  --gold-soft: rgba(240, 177, 59, 0.16);
+  --crimson: #d92a3e;
+  --crimson-soft: rgba(217, 42, 62, 0.2);
+  --jade: #28b574;
+  --jade-soft: rgba(40, 181, 116, 0.18);
+  --amber: #f08e3c;
+
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.34);
+  --shadow-md: 0 12px 34px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.64);
+  color-scheme: dark;
+}
+
 *,
 *::before,
 *::after {
@@ -461,7 +494,7 @@ body::after {
 }
 
 @keyframes toastIn {
-  from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  from { opacity: 1; transform: translateY(-10px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -483,11 +516,11 @@ body::after {
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   z-index: 6;
-  animation: deedSlideIn 0.28s var(--ease-spring);
+  animation: deedSlideIn 0.24s var(--ease-spring) both;
 }
 
 @keyframes deedSlideIn {
-  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  from { opacity: 1; transform: translateY(14px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -1120,7 +1153,6 @@ body::after {
   padding: 9px 8px;
   border-radius: 9px;
   cursor: pointer;
-  transition: background 0.16s, color 0.16s;
 }
 
 .mode-tab:hover {
@@ -2010,6 +2042,657 @@ body::after {
 
   .lobby-hero h2 {
     font-size: 23px;
+  }
+}
+
+/* ==========================================================================
+   V2 Masterpiece Upgrades: Split Desktop Lobby, Berita Nasional, Stingers,
+   Dice Callout, 3-Tab Intelligence Drawer, Fairness Scale & Achievements
+   ========================================================================== */
+
+/* Full-bleed unblurred 3D tabletop behind split desktop lobby */
+body.in-lobby #hud-top,
+body.in-lobby #hud-bottom,
+body.in-lobby #deed-panel,
+body.in-lobby #emote-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lobby-showcase {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  body.in-lobby #app {
+    padding: 0;
+    gap: 0;
+  }
+
+  body.in-lobby #stage {
+    border-radius: 0;
+    border: 0;
+  }
+
+  body.in-lobby #sidebar {
+    display: none;
+  }
+
+  #lobby-screen {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    padding: 26px 28px;
+    background: linear-gradient(
+      90deg,
+      rgba(6, 12, 19, 0.28) 0%,
+      rgba(6, 12, 19, 0.04) 48%,
+      rgba(6, 12, 19, 0.72) 100%
+    );
+    backdrop-filter: none;
+    overflow: hidden;
+  }
+
+  :root[data-theme="light"] #lobby-screen {
+    background: linear-gradient(
+      90deg,
+      rgba(235, 224, 202, 0.14) 0%,
+      rgba(235, 224, 202, 0.02) 48%,
+      rgba(235, 224, 202, 0.74) 100%
+    );
+  }
+
+  .lobby-showcase {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    flex: 1;
+    min-width: 0;
+    padding: 8px 24px 8px 10px;
+    pointer-events: none;
+  }
+
+  .showcase-brand {
+    max-width: 440px;
+  }
+
+  .showcase-ribbon {
+    display: flex;
+    width: 68px;
+    height: 7px;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+
+  .showcase-ribbon span:first-child {
+    flex: 1;
+    background: #c8102e;
+  }
+
+  .showcase-ribbon span:last-child {
+    flex: 1;
+    background: #f7f1e3;
+  }
+
+  .showcase-title {
+    font-family: var(--font-display);
+    font-size: clamp(36px, 4vw, 52px);
+    font-weight: 900;
+    line-height: 0.98;
+    letter-spacing: -0.025em;
+    color: var(--text);
+    text-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+  }
+
+  :root[data-theme="light"] .showcase-title {
+    text-shadow: 0 2px 16px rgba(255, 250, 240, 0.85);
+  }
+
+  .showcase-sub {
+    margin-top: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--gold);
+    letter-spacing: 0.02em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+
+  :root[data-theme="light"] .showcase-sub {
+    color: var(--gold-deep);
+    text-shadow: 0 1px 10px rgba(255, 250, 240, 0.9);
+  }
+
+  .showcase-features {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    max-width: 780px;
+  }
+
+  .sf-item {
+    padding: 7px 11px;
+    border-radius: 11px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    backdrop-filter: blur(10px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .sf-item strong {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .sf-item span {
+    display: block;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin-top: 1px;
+    line-height: 1.25;
+  }
+
+  .lobby-mobile-brand {
+    display: none;
+  }
+
+  .lobby-card {
+    width: 470px;
+    flex-shrink: 0;
+    align-self: center;
+    max-height: calc(100dvh - 52px);
+  }
+}
+
+.lobby-mobile-brand {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+
+@media (min-width: 1024px) {
+  .lobby-mobile-brand {
+    display: none;
+  }
+}
+
+/* Berita Nasional Active Pill in HUD */
+.news-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  backdrop-filter: blur(12px);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s var(--ease-spring), background 0.16s;
+}
+
+.news-pill:hover {
+  transform: translateY(-1px);
+  background: var(--surface-raised);
+}
+
+/* Dramatic Cinematic Stinger Banner (Non-blocking stage center-top) */
+#stinger-layer {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(440px, 92%);
+}
+
+.stinger-ribbon {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 18px;
+  border-radius: 16px;
+  background: var(--surface-solid);
+  border: 1.5px solid var(--gold);
+  box-shadow: var(--shadow-lg);
+  animation: stingerIn 0.36s var(--ease-spring) both;
+}
+
+.stinger-ribbon.tone-crimson {
+  border-color: var(--crimson);
+}
+
+.stinger-ribbon.out {
+  animation: toastOut 0.28s ease forwards;
+}
+
+.stinger-icon {
+  font-size: 30px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.stinger-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--gold);
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+}
+
+.stinger-ribbon.tone-crimson .stinger-title {
+  color: #ff6e7b;
+}
+
+.stinger-sub {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  margin-top: 2px;
+}
+
+@keyframes stingerIn {
+  from { opacity: 1; transform: translateY(-14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Floating Dice Total Callout */
+#dice-callout {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 11;
+  pointer-events: none;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: var(--surface-solid);
+  border: 2px solid var(--gold);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: diceCallPop 0.28s var(--ease-spring) both;
+}
+
+#dice-callout.doubles {
+  background: linear-gradient(180deg, #f0bc47 0%, #d29016 100%);
+  color: #1c1304;
+  border-color: #fff6d8;
+}
+
+@keyframes diceCallPop {
+  0% { opacity: 1; transform: translate(-50%, -42%) scale(0.84); }
+  65% { opacity: 1; transform: translate(-50%, -52%) scale(1.05); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Floating Cash Delta Pill on Player Cards */
+.p-cash-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.p-delta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 5px;
+  animation: deltaPop 0.26s var(--ease-spring) both;
+}
+
+.p-delta.up {
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+
+.p-delta.down {
+  background: var(--crimson-soft);
+  color: #ff7a86;
+}
+
+:root[data-theme="light"] .p-delta.down {
+  color: var(--crimson);
+}
+
+@keyframes deltaPop {
+  from { opacity: 1; transform: translateY(3px) scale(0.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 3-Tab Sidebar Intelligence Panel */
+.intel-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 4px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-inset);
+}
+
+.intel-tab {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 6px 4px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.intel-tab:hover {
+  color: var(--text);
+}
+
+.intel-tab.active {
+  background: var(--surface-raised);
+  color: var(--gold);
+  box-shadow: var(--shadow-sm);
+}
+
+.intel-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.log-filter-bar {
+  padding: 5px 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.log-filters {
+  display: flex;
+  gap: 4px;
+}
+
+.filter-chip {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.filter-chip.active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.log-count-lbl {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* Monopoly Matrix (Peta Set) */
+.monopoly-matrix {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.matrix-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+}
+
+.matrix-grp {
+  width: 78px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matrix-tiles {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.matrix-cell {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.14s, border-color 0.14s;
+}
+
+.matrix-cell:hover {
+  transform: translateY(-1px);
+  border-color: var(--gold);
+}
+
+.matrix-cell.owned {
+  color: #fffaf0;
+  border-color: transparent;
+}
+
+.matrix-cell.mort {
+  opacity: 0.48;
+  border: 1px dashed var(--text-muted);
+}
+
+/* Live Wealth SVG Chart (Statistik) */
+.wealth-chart-wrap {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chart-svg {
+  width: 100%;
+  height: 120px;
+  display: block;
+  border-radius: 9px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chart-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-leg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* Trade Fairness Scale & Quick Cash Chips */
+.fairness-box {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fairness-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.fairness-bar {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--surface-solid);
+  overflow: hidden;
+  display: flex;
+}
+
+.fairness-left {
+  background: var(--jade);
+  transition: width 0.22s var(--ease-spring);
+}
+
+.fairness-right {
+  background: var(--gold);
+  transition: width 0.22s var(--ease-spring);
+}
+
+.quick-cash-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.quick-cash-chip {
+  flex: 1;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.quick-cash-chip:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* Achievements Grid (Lencana Sultan) */
+.ach-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ach-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  opacity: 0.52;
+  filter: grayscale(0.7);
+}
+
+.ach-card.unlocked {
+  opacity: 1;
+  filter: none;
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.ach-icon {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ach-card strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.ach-card.unlocked strong {
+  color: var(--gold);
+}
+
+.ach-card small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+@media (max-width: 560px) {
+  #btn-auto-end,
+  #btn-music,
+  #news-pill {
+    display: none;
+  }
+
+  .ach-grid {
+    grid-template-columns: 1fr;
   }
 }
 

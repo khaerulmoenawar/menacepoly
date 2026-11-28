@@ -6,7 +6,7 @@
   "use strict";
 
   const MP = (global.Menacepoly = global.Menacepoly || {});
-  const { TOKENS, PLAYER_COLORS, BOT_ROSTER, PRESETS, cleanName } = MP.Data;
+  const { TOKENS, PLAYER_COLORS, BOT_ROSTER, PRESETS, THEMES, cleanName } = MP.Data;
   const $ = (sel) => document.querySelector(sel);
 
   function initApp() {
@@ -41,6 +41,14 @@
       $("#webgl-fallback").hidden = false;
     }
 
+    function setLobbyVisible(visible) {
+      const show = !!visible;
+      $("#lobby-screen").hidden = !show;
+      document.body.classList.toggle("in-lobby", show);
+      board.setLobbyMode(show);
+      requestAnimationFrame(() => board.resize());
+    }
+
     // 2. Initialize Game Engine
     const engine = new MP.GameEngine(board, {
       onUpdate: (state, event) => {
@@ -48,6 +56,12 @@
       },
       onToast: (title, sub, tone) => {
         if (ui) ui.showToast(title, sub, tone);
+      },
+      onBanner: (icon, title, sub, tone) => {
+        if (ui) ui.showBanner(icon, title, sub, tone);
+      },
+      onDiceResult: (d1, d2, isDoubles) => {
+        if (ui) ui.showDiceCallout(d1, d2, isDoubles);
       },
       onAuctionTick: (auc) => {
         if (ui && engine.state.phase === "AUCTION") ui.renderAuctionModal(auc);
@@ -66,39 +80,57 @@
     ui = new MP.UIController(engine, board, () => network);
     MP._app = { engine, board, ui };
 
-    // 4. Theme System (Malam Jakarta / Siang Kertas)
+    // 4. 3-Theme System (Malam Jakarta / Siang Kertas / Senja Bali)
+    const themeOrder = THEMES.map((t) => t.id);
+    const themeMetaColors = { dark: "#09111a", light: "#e7decb", sunset: "#1a0e12" };
     let theme = "dark";
     try {
       const savedTheme = localStorage.getItem("mn_theme");
-      if (savedTheme === "light" || savedTheme === "dark") theme = savedTheme;
+      if (themeOrder.includes(savedTheme)) theme = savedTheme;
     } catch (_) {}
 
-    function applyTheme(next) {
-      theme = next === "light" ? "light" : "dark";
+    function applyTheme(next, announce) {
+      theme = themeOrder.includes(next) ? next : "dark";
+      const curDef = THEMES.find((t) => t.id === theme) || THEMES[0];
+      const nextIdx = (themeOrder.indexOf(theme) + 1) % THEMES.length;
+      const nextDef = THEMES[nextIdx];
+
       document.documentElement.classList.add("theme-switching");
       document.documentElement.setAttribute("data-theme", theme);
       void document.documentElement.offsetHeight;
-      const icon = theme === "dark" ? "☀️" : "🌙";
-      $("#btn-theme").textContent = icon;
-      $("#lobby-theme-btn").textContent = icon;
+
+      const tip = `Tema: ${curDef.name} (klik → ${nextDef.name})`;
+      ["#btn-theme", "#lobby-theme-btn"].forEach((sel) => {
+        const b = $(sel);
+        if (b) {
+          b.textContent = curDef.icon;
+          b.title = tip;
+          b.setAttribute("aria-label", tip);
+        }
+      });
+
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", theme === "dark" ? "#09111a" : "#e7decb");
+      if (meta) meta.setAttribute("content", themeMetaColors[theme] || "#09111a");
       board.setTheme(theme);
       setTimeout(() => document.documentElement.classList.remove("theme-switching"), 60);
       try {
         localStorage.setItem("mn_theme", theme);
       } catch (_) {}
+
+      if (announce && ui && $("#lobby-screen").hidden) {
+        ui.showToast(`${curDef.icon} Tema ${curDef.name}`, "Pencahayaan & atmosfer papan diperbarui.", "gold");
+      }
     }
 
-    $("#btn-theme").onclick = () => {
+    function cycleTheme() {
       MP.Audio.uiClick();
-      applyTheme(theme === "dark" ? "light" : "dark");
-    };
-    $("#lobby-theme-btn").onclick = () => {
-      MP.Audio.uiClick();
-      applyTheme(theme === "dark" ? "light" : "dark");
-    };
-    applyTheme(theme);
+      const idx = (themeOrder.indexOf(theme) + 1) % themeOrder.length;
+      applyTheme(themeOrder[idx], true);
+    }
+
+    $("#btn-theme").onclick = cycleTheme;
+    $("#lobby-theme-btn").onclick = cycleTheme;
+    applyTheme(theme, false);
 
     // 5. Lobby UI Builders
     function renderTokenPicker(containerSel, selectedId, onSelect) {
@@ -155,6 +187,8 @@
       $("#rule-pot").checked = !!pr.freeParkingPot;
       $("#rule-auction").checked = !!pr.auctions;
       $("#rule-even").checked = !!pr.evenBuild;
+      const evChk = $("#rule-events");
+      if (evChk) evChk.checked = !!pr.worldEvents;
       renderPresets();
     }
 
@@ -226,7 +260,7 @@
     // 6. Mode Tabs Switching
     function switchMode(mode) {
       currentMode = mode;
-      document.querySelectorAll(".mode-tab").forEach((tab) => {
+      document.querySelectorAll("#lobby-screen .mode-tab[data-mode]").forEach((tab) => {
         const active = tab.dataset.mode === mode;
         tab.classList.toggle("active", active);
         tab.setAttribute("aria-selected", active ? "true" : "false");
@@ -237,7 +271,7 @@
       updateStartButtonState();
     }
 
-    document.querySelectorAll(".mode-tab").forEach((tab) => {
+    document.querySelectorAll("#lobby-screen .mode-tab[data-mode]").forEach((tab) => {
       tab.onclick = () => {
         MP.Audio.uiClick();
         switchMode(tab.dataset.mode);
@@ -297,8 +331,7 @@
           updateStartButtonState();
         },
         onRemoteStart: (snapshot) => {
-          $("#lobby-screen").hidden = true;
-          board.setLobbyMode(false);
+          setLobbyVisible(false);
           engine.localPeerId = network.myPeerId;
           engine.applyRemoteSnapshot(snapshot, { type: "start" });
           ui.showToast("Permainan Dimulai!", "Terhubung ke host ruang online.", "jade");
@@ -419,12 +452,14 @@
       MP.Audio.unlock();
       MP.Audio.uiClick();
 
+      const evChk = $("#rule-events");
       const commonRules = {
         presetId: selectedPreset,
         aiLevel: $("#ai-level").value || "licik",
         freeParkingPot: $("#rule-pot").checked,
         auctions: $("#rule-auction").checked,
-        evenBuild: $("#rule-even").checked
+        evenBuild: $("#rule-even").checked,
+        worldEvents: evChk ? evChk.checked : false
       };
 
       let players = [];
@@ -507,9 +542,8 @@
       const config = Object.assign({ mode: currentMode, players, localPeerId }, commonRules);
       lastGameConfig = config;
 
-      $("#lobby-screen").hidden = true;
       $("#victory-modal").hidden = true;
-      board.setLobbyMode(false);
+      setLobbyVisible(false);
       engine.startNewGame(config);
 
       if (currentMode === "online" && network && network.isHost) {
@@ -536,8 +570,7 @@
       MP.Audio.unlock();
       MP.Audio.uiClick();
       if (engine.resumeSavedGame()) {
-        $("#lobby-screen").hidden = true;
-        board.setLobbyMode(false);
+        setLobbyVisible(false);
         ui.showToast("Permainan Dilanjutkan!", `Putaran #${engine.state.roundNumber}`, "jade");
       }
     };
@@ -552,28 +585,25 @@
     $("#btn-menu").onclick = () => {
       MP.Audio.uiClick();
       refreshResumeBanner();
-      $("#lobby-screen").hidden = false;
-      board.setLobbyMode(true);
+      setLobbyVisible(true);
     };
 
     $("#btn-victory-lobby").onclick = () => {
       MP.Audio.uiClick();
       $("#victory-modal").hidden = true;
       refreshResumeBanner();
-      $("#lobby-screen").hidden = false;
-      board.setLobbyMode(true);
+      setLobbyVisible(true);
     };
 
     $("#btn-victory-rematch").onclick = () => {
       MP.Audio.uiClick();
       $("#victory-modal").hidden = true;
       if (lastGameConfig && lastGameConfig.mode !== "online") {
-        board.setLobbyMode(false);
+        setLobbyVisible(false);
         engine.startNewGame(lastGameConfig);
       } else {
         refreshResumeBanner();
-        $("#lobby-screen").hidden = false;
-        board.setLobbyMode(true);
+        setLobbyVisible(true);
       }
     };
 
@@ -608,8 +638,8 @@
       }
     } catch (_) {}
 
-    // Put 3D board into live ambient lobby orbit immediately!
-    board.setLobbyMode(true);
+    // Put 3D board into live split-screen ambient lobby orbit immediately!
+    setLobbyVisible(true);
   }
 
   if (document.readyState === "loading") {

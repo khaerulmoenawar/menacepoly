@@ -250,6 +250,67 @@
       chord.forEach(([f, d]) => {
         tone(f, { type: "triangle", dur: 0.42, vol: 0.075, delay: d });
       });
+    },
+
+    breakingNews() {
+      [523.25, 659.25, 523.25, 783.99].forEach((f, i) => {
+        tone(f, { type: "triangle", dur: 0.14, vol: 0.065, delay: i * 0.08 });
+      });
+    },
+
+    achievement() {
+      [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
+        tone(f, { type: "sine", dur: 0.26, vol: 0.06, delay: i * 0.055 });
+      });
+    },
+
+    tradeOffer() {
+      tone(440, { type: "sine", dur: 0.14, vol: 0.06, delay: 0 });
+      tone(587.33, { type: "sine", dur: 0.2, vol: 0.065, delay: 0.09 });
+    },
+
+    // Optional soothing procedural Nusantara pentatonic ambient pad
+    _musicTimer: null,
+    _musicOn: false,
+    _musicStep: 0,
+
+    isMusicOn() {
+      return this._musicOn;
+    },
+
+    toggleMusic() {
+      this._musicOn = !this._musicOn;
+      if (this._musicOn) {
+        if (muted) this.setMuted(false);
+        ensureContext();
+        this._playAmbientBeat();
+        this._musicTimer = setInterval(() => this._playAmbientBeat(), 2600);
+      } else if (this._musicTimer) {
+        clearInterval(this._musicTimer);
+        this._musicTimer = null;
+      }
+      return this._musicOn;
+    },
+
+    _playAmbientBeat() {
+      if (!this._musicOn || muted || document.hidden) return;
+      const chords = [
+        [293.66, 440.0, 587.33],
+        [261.63, 392.0, 523.25],
+        [220.0, 329.63, 440.0],
+        [293.66, 392.0, 523.25]
+      ];
+      const ch = chords[this._musicStep % chords.length];
+      this._musicStep++;
+      ch.forEach((f, idx) => {
+        tone(f, {
+          type: "sine",
+          dur: 1.9,
+          vol: 0.016,
+          delay: idx * 0.28,
+          attack: 0.14
+        });
+      });
     }
   };
 

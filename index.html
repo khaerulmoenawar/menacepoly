@@ -40,17 +40,29 @@
             <span>😴 Dana Rebahan</span>
             <strong id="pot-val">Rp0 jt</strong>
           </div>
+          <button id="news-pill" class="news-pill" hidden title="Berita Nasional Aktif">
+            <span id="news-icon">📰</span>
+            <span id="news-badge">Berita</span>
+          </button>
         </div>
 
         <div class="hud-tools">
           <button id="btn-speed" class="icon-btn speed-btn" title="Kecepatan animasi (1× / 2×)">1×</button>
-          <button id="btn-mute" class="icon-btn" title="Suara (On/Off)" aria-label="Toggle suara">🔊</button>
-          <button id="btn-theme" class="icon-btn" title="Ganti tema (Malam Jakarta / Siang Kertas)" aria-label="Ganti tema">☀️</button>
-          <button id="btn-rules" class="icon-btn" title="Cara Main &amp; Pintasan Keyboard" aria-label="Panduan permainan">❓</button>
+          <button id="btn-auto-end" class="icon-btn" title="Auto-Akhiri Giliran (jika tak ada aksi bangun)" aria-label="Auto akhiri giliran">⏭️</button>
+          <button id="btn-music" class="icon-btn" title="Musik Ambience Nusantara (On/Off)" aria-label="Musik ambience">🎵</button>
+          <button id="btn-mute" class="icon-btn" title="Efek Suara (On/Off)" aria-label="Toggle suara">🔊</button>
+          <button id="btn-theme" class="icon-btn" title="Ganti tema: Malam Jakarta / Siang Kertas / Senja Bali" aria-label="Ganti tema">☀️</button>
+          <button id="btn-rules" class="icon-btn" title="Panduan &amp; Lencana Sultan" aria-label="Panduan dan Lencana">🏅</button>
           <button id="btn-fullscreen" class="icon-btn" title="Layar penuh" aria-label="Layar penuh">⛶</button>
           <button id="btn-menu" class="icon-btn" title="Kembali ke Lobi / Mulai Baru" aria-label="Menu Lobi">☰</button>
         </div>
       </header>
+
+      <!-- Dramatic Cinematic Stinger Ribbon -->
+      <div id="stinger-layer" aria-live="polite"></div>
+
+      <!-- Floating Dice Total Callout -->
+      <div id="dice-callout" hidden aria-live="polite"></div>
 
       <!-- Floating Toasts -->
       <div id="toast-layer" aria-live="polite"></div>
@@ -126,29 +138,65 @@
         </div>
       </section>
 
-      <section class="log-panel" aria-label="Riwayat Permainan">
-        <div class="log-head">
-          <span>Riwayat Sambat</span>
-          <span id="log-count">0 kejadian</span>
+      <!-- 3-Tab Intelligence Drawer (Riwayat / Peta Set / Statistik) -->
+      <section class="log-panel" aria-label="Panel Informasi Permainan">
+        <div class="intel-tabs" role="tablist">
+          <button class="intel-tab active" data-intel="log" role="tab" aria-selected="true">Riwayat</button>
+          <button class="intel-tab" data-intel="matrix" role="tab" aria-selected="false">Peta Set</button>
+          <button class="intel-tab" data-intel="stats" role="tab" aria-selected="false">Statistik</button>
         </div>
-        <div id="event-log"></div>
+
+        <div id="intel-log-pane" class="intel-pane">
+          <div class="log-filter-bar">
+            <div class="log-filters">
+              <button class="filter-chip active" data-lfilt="all">Semua</button>
+              <button class="filter-chip" data-lfilt="money">Kas</button>
+              <button class="filter-chip" data-lfilt="asset">Aset &amp; Kartu</button>
+            </div>
+            <span id="log-count" class="log-count-lbl">0</span>
+          </div>
+          <div id="event-log"></div>
+        </div>
+
+        <div id="intel-matrix-pane" class="intel-pane" hidden>
+          <div id="monopoly-matrix" class="monopoly-matrix"></div>
+        </div>
+
+        <div id="intel-stats-pane" class="intel-pane" hidden>
+          <div id="wealth-chart-wrap" class="wealth-chart-wrap"></div>
+        </div>
       </section>
     </aside>
   </div>
 
   <!-- ========================================================================
-       LOBBY / SETUP OVERLAY (Floats cleanly over live orbiting 3D board)
+       LOBBY / SETUP OVERLAY (Split Cinematic Showcase on Desktop!)
        ======================================================================== -->
   <div id="lobby-screen" role="dialog" aria-modal="true" aria-labelledby="lobby-heading">
+    <!-- Left Open 3D Showcase Crest (Desktop >= 1024px) -->
+    <div class="lobby-showcase" aria-hidden="true">
+      <div class="showcase-brand">
+        <div class="showcase-ribbon"><span></span><span></span></div>
+        <div class="showcase-title">MONOPOLI<br>NUSANTARA</div>
+        <div class="showcase-sub">Edisi Sambat Nasional · Tabletop 3D Interaktif</div>
+      </div>
+      <div class="showcase-features">
+        <div class="sf-item"><strong>🏛️ 40 Petak Satir</strong><span>Dari Warteg Sisa Gaji sampai Proyek IKN</span></div>
+        <div class="sf-item"><strong>🏗️ Ruko &amp; Menara 3D</strong><span>Bangun kerajaan properti langsung di papan</span></div>
+        <div class="sf-item"><strong>📰 Berita Nasional</strong><span>Event ekonomi dinamis &amp; negosiasi bot cerdas</span></div>
+      </div>
+    </div>
+
     <div class="lobby-card">
       <div class="lobby-hero">
         <div>
-          <h2 id="lobby-heading">Monopoli Nusantara</h2>
-          <p>Edisi Sambat Nasional · Bangun Ruko, Kuasai Proyek IKN, Hindari KPK</p>
+          <div class="lobby-mobile-brand">MONOPOLI NUSANTARA</div>
+          <h2 id="lobby-heading">Siapkan Meja</h2>
+          <p>Pilih pion 3D, aturan main, dan mulai berburu proyek Nusantara</p>
         </div>
         <div class="lobby-top-actions">
-          <button id="lobby-theme-btn" class="icon-btn" title="Ganti tema">☀️</button>
-          <button id="lobby-rules-btn" class="icon-btn" title="Cara Main">❓</button>
+          <button id="lobby-theme-btn" class="icon-btn" title="Ganti tema: Malam Jakarta / Siang Kertas / Senja Bali">☀️</button>
+          <button id="lobby-rules-btn" class="icon-btn" title="Panduan &amp; Lencana Sultan">🏅</button>
         </div>
       </div>
 
@@ -273,9 +321,10 @@
           <div id="preset-grid" class="preset-grid"></div>
         </div>
         <div class="toggle-row" style="margin-top:9px;">
-          <label class="rule-check"><input id="rule-pot" type="checkbox"> 😴 Dana Rebahan Jackpot</label>
-          <label class="rule-check"><input id="rule-auction" type="checkbox" checked> 🔨 Lelang Properti</label>
+          <label class="rule-check"><input id="rule-pot" type="checkbox"> 😴 Dana Rebahan</label>
+          <label class="rule-check"><input id="rule-auction" type="checkbox" checked> 🔨 Lelang</label>
           <label class="rule-check"><input id="rule-even" type="checkbox" checked> 🏗️ Bangun Merata</label>
+          <label class="rule-check"><input id="rule-events" type="checkbox"> 📰 Berita Nasional</label>
         </div>
       </div>
 
@@ -372,36 +421,47 @@
   </div>
 
   <!-- ========================================================================
-       MODAL: RULES & KEYBOARD SHORTCUTS
+       MODAL: RULES, SHORTCUTS & LENCANA SULTAN (ACHIEVEMENTS)
        ======================================================================== -->
   <div id="rules-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="rules-title">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 id="rules-title">📖 Panduan Monopoli Nusantara</h3>
+        <h3 id="rules-title">📖 Panduan &amp; Lencana Sultan</h3>
         <button id="btn-rules-close" class="icon-btn" aria-label="Tutup">✕</button>
       </div>
       <div class="modal-body">
-        <div class="rules-grid">
-          <div class="rule-block">
-            <h4>🏗️ Ruko &amp; Menara Sultan</h4>
-            <p>Kuasai seluruh properti dalam 1 warna (Monopoli) untuk menggandakan sewa dasar dan mulai membangun <b>1–4 Ruko</b> hingga <b>Menara Sultan</b> langsung di papan 3D!</p>
+        <div class="mode-tabs" style="grid-template-columns:1fr 1fr;">
+          <button type="button" class="mode-tab active" data-rtab="guide">📖 Cara Main &amp; Pintasan</button>
+          <button type="button" class="mode-tab" data-rtab="badges">🏅 Lencana Sultan (<span id="ach-count-tab">0/8</span>)</button>
+        </div>
+
+        <div id="rtab-guide">
+          <div class="rules-grid">
+            <div class="rule-block">
+              <h4>🏗️ Ruko &amp; Menara Sultan</h4>
+              <p>Kuasai seluruh properti dalam 1 warna (Monopoli) untuk menggandakan sewa dasar dan membangun <b>1–4 Ruko</b> hingga <b>Menara Sultan 3D</b> langsung di papan!</p>
+            </div>
+            <div class="rule-block">
+              <h4>🎲 Dadu Kembar &amp; KPK</h4>
+              <p>Dadu kembar memberi <b>+1 lemparan bonus</b>. 3× kembar berturut-turut diciduk KPK! Di KPK kamu bisa bayar jaminan, pakai <b>Kartu Orang Dalam</b>, atau coba dadu kembar (maks 3×).</p>
+            </div>
+            <div class="rule-block">
+              <h4>📰 Berita Nasional &amp; Lelang</h4>
+              <p>Event ekonomi Nusantara berganti tiap beberapa putaran (diskon bangun, gaji ke-13, inflasi!). Properti dilewati masuk <b>Lelang Terbuka</b>, dan bot cerdas bisa mengajakmu <b>Tukar Guling</b>!</p>
+            </div>
+            <div class="rule-block">
+              <h4>🏦 Gadai &amp; Selamat dari Bangkrut</h4>
+              <p>Saldo minus? Jual Ruko atau <b>Gadai properti</b> (50% harga) sebelum bangkrut. Tebus kembali kapan saja (+10% bunga). Lihat petak jangkauan dadu langsung di papan 3D!</p>
+            </div>
           </div>
-          <div class="rule-block">
-            <h4>🎲 Dadu Kembar &amp; KPK</h4>
-            <p>Dadu kembar memberi <b>+1 lemparan bonus</b>. Hati-hati: 3× kembar berturut-turut membuatmu diciduk KPK! Di KPK, kamu bisa bayar Rp50 jt, pakai <b>Kartu Orang Dalam</b>, atau coba dadu kembar (maks 3 giliran).</p>
-          </div>
-          <div class="rule-block">
-            <h4>🔨 Lelang &amp; Tukar Guling</h4>
-            <p>Properti yang dilewati dapat masuk <b>Lelang Terbuka</b> — rebut dengan harga miring! Gunakan <b>Tukar Guling</b> untuk melengkapi monopoli dengan lawan atau bot cerdas.</p>
-          </div>
-          <div class="rule-block">
-            <h4>🏦 Gadai &amp; Selamat dari Bangkrut</h4>
-            <p>Saldo minus? Jual Ruko atau <b>Gadai properti</b> (50% harga) sebelum dinyatakan bangkrut. Tebus kembali kapan saja (+10% bunga).</p>
+          <div class="rule-block" style="margin-top:10px;">
+            <h4>⌨️ Pintasan Keyboard &amp; Kamera 3D</h4>
+            <p><b>Space</b>: Lempar Dadu / Akhiri Giliran / Tutup Kartu · <b>B</b>: Beli · <b>S</b>: Lelang/Lewati · <b>M</b>: Kelola Aset · <b>T</b>: Tukar Guling · <b>1 / 2 / 3 / R</b>: Sudut Kamera · <b>Arahkan kursor</b> ke petak untuk menyorot 1 set warna penuh, <b>Klik petak 3D</b> untuk membuka Sertifikat!</p>
           </div>
         </div>
-        <div class="rule-block">
-          <h4>⌨️ Pintasan Keyboard &amp; Kamera 3D</h4>
-          <p><b>Space</b>: Lempar Dadu / Akhiri Giliran / Tutup Kartu · <b>B</b>: Beli · <b>S</b>: Lelang/Lewati · <b>M</b>: Kelola Aset · <b>T</b>: Tukar Guling · <b>1 / 2 / 3 / R</b>: Sudut Kamera · <b>Klik petak 3D</b> untuk membuka Sertifikat Hak Milik.</p>
+
+        <div id="rtab-badges" hidden>
+          <div id="ach-grid" class="ach-grid"></div>
         </div>
       </div>
       <div class="modal-foot">

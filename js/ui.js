@@ -19,10 +19,14 @@
       this.inspectedTileId = null;
       this.deedAutoOpened = false;
       this.lastCash = {};
+      this.cashDeltas = {};
       this.lastLogCount = -1;
       this.lastLogTopId = null;
       this.lastPhase = null;
       this.tradeDraft = null;
+      this.activeIntelTab = "log";
+      this.logFilter = "all";
+      this.diceCalloutTimer = null;
 
       this._bindControls();
       this._bindKeyboard();
@@ -57,7 +61,7 @@
         case "auctionBid": this.engine.placeAuctionBid(payload.playerId, payload.amount); break;
         case "auctionPass": this.engine.passAuction(payload.playerId); break;
         case "tradePropose": this.engine.proposeTrade(payload); break;
-        case "tradeRespond": this.engine.respondPendingTrade(!!payload.accept); break;
+        case "tradeRespond": this.engine.respondPendingTrade(!!payload.accept, !!payload.skipResume); break;
       }
     }
 
@@ -92,6 +96,40 @@
         this.showToast(`Kecepatan ${next}×`, next === 2 ? "Animasi dice & langkah dipercepat." : "Kecepatan normal.", "gold");
       };
 
+      const btnAutoEnd = $("#btn-auto-end");
+      if (btnAutoEnd) {
+        btnAutoEnd.onclick = () => {
+          MP.Audio.uiClick();
+          const next = !this.engine.state.autoEndTurn;
+          this.engine.setAutoEndTurn(next);
+          btnAutoEnd.classList.toggle("active", next);
+          this.showToast(
+            next ? "Auto-Lanjut Aktif" : "Auto-Lanjut Nonaktif",
+            next ? "Giliran lanjut otomatis bila tak ada aksi bangun." : "Kendali akhiri giliran kembali manual.",
+            "gold"
+          );
+        };
+      }
+
+      const btnMusic = $("#btn-music");
+      if (btnMusic) {
+        btnMusic.onclick = () => {
+          const on = MP.Audio.toggleMusic();
+          btnMusic.classList.toggle("active", on);
+          $("#btn-mute").textContent = MP.Audio.isMuted() ? "🔇" : "🔊";
+          this.showToast(on ? "🎵 Ambience Nusantara Aktif" : "🎵 Musik Dimatikan", on ? "Alunan pelog lembut menyala." : "", "gold");
+        };
+      }
+
+      const newsPill = $("#news-pill");
+      if (newsPill) {
+        newsPill.onclick = () => {
+          MP.Audio.uiClick();
+          const ev = this.engine.state.worldEvent;
+          if (ev) this.showToast(`${ev.icon} ${ev.title}`, `${ev.desc} (Sisa ${ev.roundsLeft} putaran)`, "gold");
+        };
+      }
+
       $("#btn-mute").onclick = () => {
         const muted = MP.Audio.toggleMute();
         $("#btn-mute").textContent = muted ? "🔇" : "🔊";
@@ -108,16 +146,54 @@
         }
       };
 
-      $("#btn-rules").onclick = () => {
+      const openRulesModal = (tab) => {
         MP.Audio.uiClick();
+        this._renderAchievements();
+        this._switchRulesTab(tab || "guide");
         $("#rules-modal").hidden = false;
       };
-      $("#lobby-rules-btn").onclick = () => {
-        MP.Audio.uiClick();
-        $("#rules-modal").hidden = false;
-      };
+      $("#btn-rules").onclick = () => openRulesModal("guide");
+      $("#lobby-rules-btn").onclick = () => openRulesModal("guide");
       $("#btn-rules-close").onclick = () => ($("#rules-modal").hidden = true);
       $("#btn-rules-ok").onclick = () => ($("#rules-modal").hidden = true);
+
+      document.querySelectorAll("[data-rtab]").forEach((btn) => {
+        btn.onclick = () => {
+          MP.Audio.uiClick();
+          this._switchRulesTab(btn.dataset.rtab);
+        };
+      });
+
+      // Sidebar 3-tab Intelligence Switcher (Riwayat / Peta Set / Statistik)
+      document.querySelectorAll(".intel-tab").forEach((btn) => {
+        btn.onclick = () => {
+          MP.Audio.uiClick();
+          this.activeIntelTab = btn.dataset.intel;
+          document.querySelectorAll(".intel-tab").forEach((b) => {
+            const on = b.dataset.intel === this.activeIntelTab;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-selected", on ? "true" : "false");
+          });
+          $("#intel-log-pane").hidden = this.activeIntelTab !== "log";
+          $("#intel-matrix-pane").hidden = this.activeIntelTab !== "matrix";
+          $("#intel-stats-pane").hidden = this.activeIntelTab !== "stats";
+          if (this.activeIntelTab === "matrix") this._renderMonopolyMatrix(this.engine.state);
+          if (this.activeIntelTab === "stats") this._renderWealthChart(this.engine.state);
+        };
+      });
+
+      // Log category filter chips
+      document.querySelectorAll("[data-lfilt]").forEach((btn) => {
+        btn.onclick = () => {
+          MP.Audio.uiClick();
+          this.logFilter = btn.dataset.lfilt;
+          document.querySelectorAll("[data-lfilt]").forEach((b) =>
+            b.classList.toggle("active", b.dataset.lfilt === this.logFilter)
+          );
+          this.lastLogCount = -1;
+          this._renderLog(this.engine.state);
+        };
+      });
 
       // Camera preset chips
       document.querySelectorAll(".cam-chip").forEach((btn) => {
@@ -169,12 +245,7 @@
         if (this.engine.state.phase === "DEBT_RESCUE") return; // Keep visible until resolved or minimize via button
         $("#manage-modal").hidden = true;
       };
-      $("#btn-trade-close").onclick = () => {
-        if (this.engine.state.pendingTrade && this.engine.isPlayerLocallyControlled(this.engine.getPlayer(this.engine.state.pendingTrade.toId))) {
-          return;
-        }
-        $("#trade-modal").hidden = true;
-      };
+      $("#btn-trade-close").onclick = () => this._cancelTradeModal();
       $("#btn-jail-close").onclick = () => ($("#jail-modal").hidden = true);
       $("#btn-player-close").onclick = () => ($("#player-modal").hidden = true);
 
@@ -218,7 +289,7 @@
           if (!$("#rules-modal").hidden) { $("#rules-modal").hidden = true; return; }
           if (!$("#player-modal").hidden) { $("#player-modal").hidden = true; return; }
           if (!$("#jail-modal").hidden) { $("#jail-modal").hidden = true; return; }
-          if (!$("#trade-modal").hidden && !this.engine.state.pendingTrade) { $("#trade-modal").hidden = true; return; }
+          if (!$("#trade-modal").hidden && !this.engine.state.pendingTrade) { this._cancelTradeModal(); return; }
           if (!$("#manage-modal").hidden && this.engine.state.phase !== "DEBT_RESCUE") { $("#manage-modal").hidden = true; return; }
           if (!$("#deed-panel").hidden) {
             this.inspectedTileId = null;
@@ -351,6 +422,69 @@
       }, 3100);
     }
 
+    showBanner(icon, title, subtitle, tone) {
+      const layer = $("#stinger-layer");
+      if (!layer) return;
+      const el = document.createElement("div");
+      el.className = `stinger-ribbon tone-${tone || "gold"}`;
+      el.innerHTML = `<span class="stinger-icon">${icon}</span>
+        <div>
+          <div class="stinger-title">${this._esc(title)}</div>
+          <div class="stinger-sub">${this._esc(subtitle)}</div>
+        </div>`;
+      layer.innerHTML = "";
+      layer.appendChild(el);
+      setTimeout(() => {
+        el.classList.add("out");
+        setTimeout(() => el.remove(), 280);
+      }, 2800);
+    }
+
+    showDiceCallout(d1, d2, isDoubles) {
+      const el = $("#dice-callout");
+      if (!el) return;
+      clearTimeout(this.diceCalloutTimer);
+      el.className = isDoubles ? "doubles" : "";
+      el.innerHTML = isDoubles
+        ? `✨ ${d1} + ${d2} = ${d1 + d2} · KEMBAR!`
+        : `🎲 ${d1} + ${d2} = ${d1 + d2}`;
+      el.hidden = false;
+      this.diceCalloutTimer = setTimeout(() => {
+        el.hidden = true;
+      }, 1350);
+    }
+
+    _switchRulesTab(tab) {
+      document.querySelectorAll("[data-rtab]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.rtab === tab)
+      );
+      $("#rtab-guide").hidden = tab !== "guide";
+      $("#rtab-badges").hidden = tab !== "badges";
+    }
+
+    _renderAchievements() {
+      const grid = $("#ach-grid");
+      if (!grid || !MP.Achievements) return;
+      const unlocked = MP.Achievements.getUnlockedMap();
+      const list = MP.Data.ACHIEVEMENTS || [];
+      const count = list.filter((a) => unlocked[a.id]).length;
+      const cntEl = $("#ach-count-tab");
+      if (cntEl) cntEl.textContent = `${count}/${list.length}`;
+
+      grid.innerHTML = list
+        .map((a) => {
+          const ok = !!unlocked[a.id];
+          return `<div class="ach-card${ok ? " unlocked" : ""}">
+            <span class="ach-icon">${a.icon}</span>
+            <div>
+              <strong>${this._esc(a.title)}</strong>
+              <small>${this._esc(a.desc)}</small>
+            </div>
+          </div>`;
+        })
+        .join("");
+    }
+
     // ---------- Main Reactive State Renderer ----------
 
     render(state, event) {
@@ -359,7 +493,7 @@
       const cur = this.engine.getCurrentPlayer();
       const localTurn = cur && this.engine.isPlayerLocallyControlled(cur);
 
-      // Top HUD Turn Pill & Jackpot Pill
+      // Top HUD Turn Pill, Jackpot Pill & Berita Nasional Pill
       const turnPill = $("#turn-pill");
       if (cur && !state.gameOver) {
         turnPill.hidden = false;
@@ -373,6 +507,21 @@
       const potPill = $("#pot-pill");
       potPill.hidden = !state.rules.freeParkingPot;
       $("#pot-val").textContent = formatMoney(state.freeParkingPot);
+
+      const newsPill = $("#news-pill");
+      if (newsPill) {
+        if (state.worldEvent) {
+          newsPill.hidden = false;
+          $("#news-icon").textContent = state.worldEvent.icon;
+          $("#news-badge").textContent = `${state.worldEvent.badge} (${state.worldEvent.roundsLeft}p)`;
+          newsPill.title = `${state.worldEvent.title} — ${state.worldEvent.desc}`;
+        } else {
+          newsPill.hidden = true;
+        }
+      }
+
+      const btnAutoEnd = $("#btn-auto-end");
+      if (btnAutoEnd) btnAutoEnd.classList.toggle("active", !!state.autoEndTurn);
 
       // Online Emote bar
       $("#emote-bar").hidden = state.rules.mode !== "online";
@@ -401,8 +550,10 @@
       // Render Action Dock Buttons
       this._renderActionDock(state, cur, localTurn);
 
-      // Render Event Log (only rebuild when changed)
+      // Render Active Sidebar Intelligence Tab
       this._renderLog(state);
+      if (this.activeIntelTab === "matrix") this._renderMonopolyMatrix(state);
+      if (this.activeIntelTab === "stats") this._renderWealthChart(state);
 
       // Auto-open / update Deed Panel on unowned landing
       if (state.phase === "AWAIT_BUY" && state.pendingBuyTile !== null && localTurn) {
@@ -464,15 +615,26 @@
 
     _renderPlayers(state, cur) {
       const container = $("#player-list");
+      const now = Date.now();
+      const leaderId = this.board ? this.board.leaderId : -1;
+
       container.innerHTML = state.players
         .map((p) => {
           const isCur = cur && cur.id === p.id && !state.gameOver;
           const prevCash = this.lastCash[p.id];
           let flashCls = "";
           if (typeof prevCash === "number" && prevCash !== p.cash) {
-            flashCls = p.cash > prevCash ? " flash-up" : " flash-down";
+            const diff = p.cash - prevCash;
+            flashCls = diff > 0 ? " flash-up" : " flash-down";
+            this.cashDeltas[p.id] = { diff, until: now + 2600 };
           }
           this.lastCash[p.id] = p.cash;
+
+          const dObj = this.cashDeltas[p.id];
+          const deltaHtml =
+            dObj && dObj.until > now
+              ? `<span class="p-delta ${dObj.diff > 0 ? "up" : "down"}">${dObj.diff > 0 ? "+" : ""}${dObj.diff}jt</span>`
+              : "";
 
           const ownedIds = this.engine.getOwnedTileIds(p.id);
           const pipsHtml = ownedIds
@@ -493,14 +655,18 @@
                 ? `<span class="p-tag">BOT</span>`
                 : "";
 
+          const crown = !p.bankrupt && p.id === leaderId && state.turnNumber >= 2 ? "👑 " : "";
           const netW = this.engine.calcNetWorth(p);
           return `
             <button class="p-card${isCur ? " active" : ""}${p.bankrupt ? " bankrupt" : ""}" style="--pc:${p.color}" data-pid="${p.id}" title="Klik untuk lihat portofolio ${this._esc(p.name)}">
               <div class="p-top">
-                <span class="p-name">${p.emoji} ${this._esc(p.name)}</span>
+                <span class="p-name">${crown}${p.emoji} ${this._esc(p.name)}</span>
                 ${statusTag}
               </div>
-              <div class="p-cash${flashCls}">${formatMoney(p.cash)}</div>
+              <div class="p-cash-row">
+                <span class="p-cash${flashCls}">${formatMoney(p.cash)}</span>
+                ${deltaHtml}
+              </div>
               <div class="p-meta">
                 <span>${ownedIds.length} aset${p.jailCards ? ` · 🪪${p.jailCards}` : ""}</span>
                 <span>NW ${Math.round(netW)}jt</span>
@@ -573,10 +739,127 @@
       this.lastLogCount = state.logs.length;
       this.lastLogTopId = topId;
 
-      $("#log-count").textContent = `${state.logs.length} kejadian`;
-      $("#event-log").innerHTML = state.logs
+      const filtered = state.logs.filter((e) => {
+        if (this.logFilter === "money") return e.category === "income" || e.category === "expense";
+        if (this.logFilter === "asset") return e.category === "buy" || e.category === "build" || e.category === "card" || e.category === "jail";
+        return true;
+      });
+
+      $("#log-count").textContent = `${filtered.length}`;
+      $("#event-log").innerHTML = filtered
         .map((entry) => `<div class="log-item cat-${entry.category}">${entry.html}</div>`)
         .join("");
+    }
+
+    _renderMonopolyMatrix(state) {
+      const wrap = $("#monopoly-matrix");
+      if (!wrap || !state) return;
+
+      wrap.innerHTML = Object.keys(GROUPS)
+        .map((groupId) => {
+          const grp = GROUPS[groupId];
+          const ids = getGroupTileIds(groupId);
+          const cells = ids
+            .map((id) => {
+              const t = TILES[id];
+              const ps = state.properties[id];
+              const owner = ps && ps.ownerId !== null ? this.engine.getPlayer(ps.ownerId) : null;
+              const bMark = ps && ps.houses >= 5 ? "🏙️" : ps && ps.houses > 0 ? `🏠${ps.houses}` : "";
+              const style = owner ? `style="background:${owner.color}"` : "";
+              const lbl = owner ? `${owner.emoji}${bMark}` : t.short;
+              return `<button type="button" class="matrix-cell${owner ? " owned" : ""}${ps?.mortgaged ? " mort" : ""}" ${style} data-mtid="${id}" title="${this._esc(t.name)} — ${owner ? owner.name : "Tersedia"}">${lbl}</button>`;
+            })
+            .join("");
+
+          return `<div class="matrix-row">
+            <div class="matrix-grp" title="${grp.name}">
+              <span class="asset-swatch" style="background:${grp.color}"></span>
+              <span>${grp.name}</span>
+            </div>
+            <div class="matrix-tiles">${cells}</div>
+          </div>`;
+        })
+        .join("");
+
+      wrap.querySelectorAll("[data-mtid]").forEach((btn) => {
+        btn.onclick = () => {
+          MP.Audio.uiClick();
+          const tid = Number(btn.dataset.mtid);
+          this.inspectTile(tid, false);
+          if (this.board) this.board.focusTile(tid, 1300);
+        };
+      });
+    }
+
+    _renderWealthChart(state) {
+      const wrap = $("#wealth-chart-wrap");
+      if (!wrap || !state || !state.players.length) return;
+
+      const hist = state.wealthHistory && state.wealthHistory.length
+        ? state.wealthHistory.slice()
+        : [{ round: state.roundNumber, values: {} }];
+
+      // Append live current snapshot as final point
+      const liveVals = {};
+      state.players.forEach((p) => {
+        liveVals[p.id] = p.bankrupt ? 0 : this.engine.calcNetWorth(p);
+      });
+      if (hist.length === 1) {
+        hist.push({ round: state.roundNumber + 0.1, values: liveVals });
+      } else {
+        hist[hist.length - 1] = { round: state.roundNumber, values: liveVals };
+      }
+
+      let maxV = 2000;
+      hist.forEach((pt) => {
+        Object.values(pt.values).forEach((v) => {
+          if (v > maxV) maxV = v;
+        });
+      });
+      maxV = Math.ceil(maxV / 500) * 500;
+
+      const W = 310;
+      const H = 118;
+      const pad = 12;
+
+      const gridLines = [0.25, 0.5, 0.75]
+        .map((f) => {
+          const y = pad + (H - pad * 2) * f;
+          return `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 3"/>`;
+        })
+        .join("");
+
+      const paths = state.players
+        .map((p) => {
+          const pts = hist
+            .map((pt, idx) => {
+              const x = pad + (idx / Math.max(1, hist.length - 1)) * (W - pad * 2);
+              const val = pt.values[p.id] ?? 0;
+              const y = H - pad - (Math.max(0, val) / maxV) * (H - pad * 2);
+              return `${x.toFixed(1)},${y.toFixed(1)}`;
+            })
+            .join(" ");
+          return `<polyline fill="none" stroke="${p.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
+        })
+        .join("");
+
+      const legend = state.players
+        .slice()
+        .sort((a, b) => this.engine.calcNetWorth(b) - this.engine.calcNetWorth(a))
+        .map((p) => {
+          const nw = this.engine.calcNetWorth(p);
+          return `<span class="chart-leg-item"><span class="chart-leg-dot" style="background:${p.color}"></span>${p.emoji} ${this._esc(p.name)}: <b style="font-family:var(--font-mono)">${formatMoney(nw)}</b></span>`;
+        })
+        .join("");
+
+      wrap.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;color:var(--text-muted);">
+          <span>GRAFIK NET WORTH</span>
+          <span>Puncak Skala ${formatMoney(maxV)}</span>
+        </div>
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${gridLines}${paths}</svg>
+        <div class="chart-legend">${legend}</div>
+      `;
     }
 
     // ---------- Slide-in Title Deed Card ----------
@@ -632,6 +915,7 @@
         if (t.type === "prop") {
           const curTier = owner && !ps.mortgaged ? ps.houses : -1;
           const isMonoBase = owner && !ps.mortgaged && ps.houses === 0 && this.engine.hasMonopoly(owner.id, t.group);
+          const houseCostNow = this.engine.getHouseCost(t.group);
           html += `<table class="deed-rents">
             <tr class="${curTier === 0 && !isMonoBase ? "active-tier" : ""}"><td>Sewa Dasar</td><td>${formatMoney(t.rents[0])}</td></tr>
             <tr class="${isMonoBase ? "active-tier" : ""}"><td>Sewa Monopoli (1 Set)</td><td>${formatMoney(t.rents[0] * 2)}</td></tr>
@@ -641,7 +925,7 @@
             <tr class="${curTier === 4 ? "active-tier" : ""}"><td>4 Ruko</td><td>${formatMoney(t.rents[4])}</td></tr>
             <tr class="${curTier === 5 ? "active-tier" : ""}"><td>Menara Sultan 🏙️</td><td>${formatMoney(t.rents[5])}</td></tr>
           </table>`;
-          html += `<div class="deed-meta-row"><span>Biaya Ruko: ${formatMoney(grp.houseCost)}</span><span>Gadai: ${formatMoney(t.mortgage)}</span></div>`;
+          html += `<div class="deed-meta-row"><span>Biaya Ruko: ${formatMoney(houseCostNow)}${houseCostNow < grp.houseCost ? " 🔥" : ""}</span><span>Gadai: ${formatMoney(t.mortgage)}</span></div>`;
         } else if (t.type === "rail") {
           const ownedCnt = owner && !ps.mortgaged ? this.engine.countOwnedInGroup(owner.id, "rail") : 0;
           html += `<table class="deed-rents">
@@ -680,7 +964,11 @@
           const mCheck = this.engine.canMortgage(owner.id, id);
           const uCheck = this.engine.canUnmortgage(owner.id, id);
           const btns = [];
-          if (bCheck.ok) btns.push(`<button class="btn btn-jade btn-sm" data-deed-act="build">+ Ruko (${formatMoney(bCheck.cost)})</button>`);
+          if (bCheck.ok) {
+            btns.push(
+              `<button class="btn btn-jade btn-sm" data-deed-act="build">+ Ruko (${formatMoney(bCheck.cost)} → Sewa ${formatMoney(bCheck.nextRent)})</button>`
+            );
+          }
           if (sCheck.ok) btns.push(`<button class="btn btn-ghost btn-sm" data-deed-act="sell">- Jual (+${formatMoney(sCheck.refund)})</button>`);
           if (uCheck.ok) btns.push(`<button class="btn btn-gold btn-sm" data-deed-act="unmortgage">Tebus (${formatMoney(uCheck.cost)})</button>`);
           else if (mCheck.ok) btns.push(`<button class="btn btn-ghost btn-sm" data-deed-act="mortgage">Gadai (+${formatMoney(mCheck.value)})</button>`);
@@ -688,11 +976,15 @@
           if (btns.length) {
             html += `<div class="deed-actions">${btns.join("")}</div>`;
           }
+        } else if (owner && cur && owner.id !== cur.id && this.canManageNow(cur) && !this.engine._groupHasBuildings(id) && st.phase !== "DEBT_RESCUE") {
+          html += `<div class="deed-actions">
+            <button id="deed-trade-btn" class="btn btn-gold btn-sm">🤝 Tawar Aset Ini dari ${this._esc(owner.name)}</button>
+          </div>`;
         }
       } else if (t.type === "free" && st.rules.freeParkingPot) {
         html += `<div class="deed-owner-bar"><span>Pot Saat Ini</span><span style="color:var(--gold)">${formatMoney(st.freeParkingPot)}</span></div>`;
       } else if (t.type === "tax") {
-        html += `<div class="deed-owner-bar"><span>Tarif Pajak</span><span style="color:var(--crimson)">${formatMoney(t.price)}</span></div>`;
+        html += `<div class="deed-owner-bar"><span>Tarif Pajak</span><span style="color:var(--crimson)">${formatMoney(this.engine.getTaxAmount(t.price))}</span></div>`;
       }
 
       const body = $("#deed-body");
@@ -702,6 +994,13 @@
       if (buyBtn) buyBtn.onclick = () => this.dispatch("buy");
       const skipBtn = $("#deed-skip-btn");
       if (skipBtn) skipBtn.onclick = () => this.dispatch("skip");
+      const tradeBtn = $("#deed-trade-btn");
+      if (tradeBtn && owner) {
+        tradeBtn.onclick = () => {
+          MP.Audio.uiClick();
+          this.openTradeModal({ toId: owner.id, wantTiles: [id] });
+        };
+      }
 
       body.querySelectorAll("[data-deed-act]").forEach((btn) => {
         btn.onclick = () => {
@@ -738,13 +1037,14 @@
       if (!cur || !cur.inJail || this.engine.state.phase !== "AWAIT_JAIL") return;
       if (!this.engine.isPlayerLocallyControlled(cur)) return;
 
+      const bail = this.engine.getTaxAmount(50);
       const body = $("#jail-body");
       body.innerHTML = `
         <p style="margin:0;color:var(--text-soft);">
           <b>${cur.emoji} ${this._esc(cur.name)}</b> sedang diperiksa di Gedung KPK (percobaan ke-<b>${cur.jailTurns + 1} dari 3</b>). Pilih cara keluar:
         </p>
         <button id="jail-roll-btn" class="btn btn-gold">🎲 Coba Lempar Dadu Kembar (Gratis)</button>
-        <button id="jail-pay-btn" class="btn btn-crimson" ${cur.cash < 50 ? "disabled" : ""}>💼 Bayar Uang Jaminan Rp50 jt</button>
+        <button id="jail-pay-btn" class="btn btn-crimson" ${cur.cash < bail ? "disabled" : ""}>💼 Bayar Uang Jaminan ${formatMoney(bail)}${bail > 50 ? " (Operasi KPK)" : ""}</button>
         ${
           cur.jailCards > 0
             ? `<button id="jail-card-btn" class="btn btn-jade">🪪 Pakai Kartu Orang Dalam (${cur.jailCards})</button>`
@@ -786,6 +1086,7 @@
       if (!actor) return;
 
       const canAct = this.canManageNow(actor);
+      const discountOn = st.worldEvent && st.worldEvent.id === "diskon_bangun";
       $("#manage-title").textContent = isDebt
         ? `⚠️ Awas Bangkrut — Cairkan Aset (${actor.name})`
         : `🏗️ Kelola Aset · ${actor.emoji} ${actor.name}`;
@@ -804,7 +1105,7 @@
       } else {
         html += `<div class="deed-owner-bar">
           <span>Kas Tersedia: <strong style="color:var(--gold);font-family:var(--font-mono)">${formatMoney(actor.cash)}</strong></span>
-          <span>${canAct ? "Mode Kelola Aktif" : "Mode Lihat (Tunggu giliranmu untuk aksi)"}</span>
+          <span>${discountOn ? "🔥 Subsidi Bangun -30%" : canAct ? "Mode Kelola Aktif" : "Mode Lihat (Tunggu giliranmu)"}</span>
         </div>`;
       }
 
@@ -824,11 +1125,12 @@
           if (!ids || !ids.length) continue;
           const grp = GROUPS[groupId];
           const isMono = groupId !== "rail" && groupId !== "util" && this.engine.hasMonopoly(actor.id, groupId);
+          const curBuildCost = this.engine.getHouseCost(groupId);
 
           html += `<div class="asset-group-title">
             <span class="asset-swatch" style="background:${grp.color}"></span>
             <span>${grp.name} (${ids.length}/${grp.size})</span>
-            ${isMono ? `<span style="color:var(--gold)">👑 MONOPOLI</span>` : ""}
+            ${isMono ? `<span style="color:var(--gold)">👑 MONOPOLI · Ruko ${formatMoney(curBuildCost)}${discountOn ? " 🔥" : ""}</span>` : ""}
           </div>`;
 
           ids.forEach((id) => {
@@ -844,8 +1146,12 @@
               : ps.houses >= 5
                 ? "🏙️ Menara Sultan"
                 : ps.houses > 0
-                  ? "🏠".repeat(ps.houses)
+                  ? `${"🏠".repeat(ps.houses)} · Sewa ${formatMoney(this.engine.calcRent(id))}`
                   : `Sewa ${formatMoney(this.engine.calcRent(id))}`;
+
+            const buildTip = bCheck.ok
+              ? `Bangun ${ps.houses === 4 ? "Menara Sultan" : "Ruko"} (${formatMoney(bCheck.cost)} → Sewa ${formatMoney(bCheck.nextRent)})`
+              : bCheck.reason;
 
             html += `<div class="asset-row${ps.mortgaged ? " mortgaged" : ""}">
               <div class="asset-info">
@@ -855,7 +1161,7 @@
               <div class="asset-btns">
                 ${
                   t.type === "prop"
-                    ? `<button class="mini-btn jade" data-mact="build" data-tid="${id}" ${!canAct || !bCheck.ok ? "disabled" : ""} title="${this._esc(bCheck.reason || `Bangun (${formatMoney(bCheck.cost)})`)}">+Ruko</button>
+                    ? `<button class="mini-btn jade" data-mact="build" data-tid="${id}" ${!canAct || !bCheck.ok ? "disabled" : ""} title="${this._esc(buildTip)}">${ps.houses === 4 ? "+Menara" : "+Ruko"}</button>
                        <button class="mini-btn" data-mact="sell" data-tid="${id}" ${!canAct || !sCheck.ok ? "disabled" : ""} title="${this._esc(sCheck.reason || `Jual (+${formatMoney(sCheck.refund)})`)}">-Jual</button>`
                     : ""
                 }
@@ -982,26 +1288,105 @@
 
     // ---------- Trade / Tukar Guling Modal ----------
 
-    openTradeModal() {
-      const from = this.getActiveLocalActor();
-      if (!from || !this.canManageNow(from)) return;
+    _cancelTradeModal() {
+      const pt = this.engine.state.pendingTrade;
+      if (pt && this.engine.isPlayerLocallyControlled(this.engine.getPlayer(pt.toId))) {
+        return;
+      }
+      const shouldResume = !!(this.tradeDraft && this.tradeDraft.resumeBotAfter);
+      this.tradeDraft = null;
+      $("#trade-modal").hidden = true;
+      if (shouldResume) {
+        this.engine.addLog("🤝 Negosiasi balik dibatalkan.", "info");
+        this.engine._botPostRoll(true);
+      }
+    }
+
+    openTradeModal(prefill) {
+      const isCounter = !!(prefill && prefill.isCounterOffer);
+      const from =
+        prefill && typeof prefill.fromId === "number"
+          ? this.engine.getPlayer(prefill.fromId)
+          : this.getActiveLocalActor();
+      if (!from || from.bankrupt) return;
+      if (!isCounter && !this.canManageNow(from)) return;
 
       const partners = this.engine.state.players.filter((p) => !p.bankrupt && p.id !== from.id);
       if (!partners.length) return;
 
+      const targetPartner =
+        prefill && typeof prefill.toId === "number" && partners.some((p) => p.id === prefill.toId)
+          ? prefill.toId
+          : partners[0].id;
+
       this.tradeDraft = {
         fromId: from.id,
-        toId: partners[0].id,
-        giveTiles: new Set(),
-        wantTiles: new Set(),
-        giveCash: 0,
-        wantCash: 0,
-        giveJailCards: 0,
-        wantJailCards: 0
+        toId: targetPartner,
+        giveTiles: new Set(prefill?.giveTiles || []),
+        wantTiles: new Set(prefill?.wantTiles || []),
+        giveCash: Math.max(0, Math.min(from.cash, prefill?.giveCash || 0)),
+        wantCash: Math.max(0, prefill?.wantCash || 0),
+        giveJailCards: prefill?.giveJailCards ? 1 : 0,
+        wantJailCards: prefill?.wantJailCards ? 1 : 0,
+        resumeBotAfter: !!prefill?.resumeBotAfter,
+        isCounterOffer: isCounter
       };
+
+      const partnerObj = this.engine.getPlayer(targetPartner);
+      if (partnerObj) {
+        this.tradeDraft.wantCash = Math.min(partnerObj.cash, this.tradeDraft.wantCash);
+      }
 
       this._renderTradeBuilder();
       $("#trade-modal").hidden = false;
+    }
+
+    _updateFairnessMeter() {
+      const d = this.tradeDraft;
+      if (!d) return;
+      const lbl = $("#trade-fairness-label");
+      const vals = $("#trade-fairness-vals");
+      const leftBar = $("#trade-fairness-left");
+      const rightBar = $("#trade-fairness-right");
+      if (!lbl || !vals || !leftBar || !rightBar) return;
+
+      const offer = {
+        fromId: d.fromId,
+        toId: d.toId,
+        giveTiles: [...d.giveTiles],
+        wantTiles: [...d.wantTiles],
+        giveCash: d.giveCash,
+        wantCash: d.wantCash,
+        giveJailCards: d.giveJailCards,
+        wantJailCards: d.wantJailCards
+      };
+      const { giveVal, wantVal } = MP.AI.estimateOfferValues(this.engine, offer);
+      const total = giveVal + wantVal;
+      const leftPct = total > 0 ? Math.max(8, Math.min(92, Math.round((giveVal / total) * 100))) : 50;
+
+      let verdict = "Pilih aset atau kas untuk mulai menawar";
+      let tone = "var(--text-muted)";
+      if (total > 0) {
+        if (giveVal >= wantVal * 1.12) {
+          verdict = "🔥 Sangat Menarik bagi Lawan (Peluang Tinggi)";
+          tone = "var(--jade)";
+        } else if (giveVal >= wantVal * 0.94) {
+          verdict = "⚖️ Tawaran Seimbang & Adil";
+          tone = "var(--gold)";
+        } else if (giveVal >= wantVal * 0.76) {
+          verdict = "🤔 Agak Tipis — Tambah Sedikit Kas";
+          tone = "var(--amber)";
+        } else {
+          verdict = "⚠️ Berat Sebelah — Kemungkinan Besar Ditolak";
+          tone = "#f0696f";
+        }
+      }
+
+      lbl.textContent = verdict;
+      lbl.style.color = tone;
+      vals.textContent = `Kamu ${formatMoney(giveVal)} ⇄ Lawan ${formatMoney(wantVal)}`;
+      leftBar.style.width = `${leftPct}%`;
+      rightBar.style.width = `${100 - leftPct}%`;
     }
 
     _renderTradeBuilder() {
@@ -1011,7 +1396,9 @@
       const to = this.engine.getPlayer(d.toId) || partners[0];
       d.toId = to.id;
 
-      $("#trade-title").textContent = "🤝 Tukar Guling Aset";
+      $("#trade-title").textContent = d.isCounterOffer
+        ? `🔄 Nego Balik dengan ${to.name}`
+        : "🤝 Tukar Guling Aset";
       $("#btn-trade-close").hidden = false;
 
       const renderProps = (player, selectedSet, sideKey) => {
@@ -1038,9 +1425,21 @@
 
       $("#trade-body").innerHTML = `
         <div class="field-group">
-          <label class="field-label" for="trade-partner-sel">Pilih Lawan Negosiasi</label>
-          <select id="trade-partner-sel" class="select">${partnerOpts}</select>
+          <label class="field-label" for="trade-partner-sel">${d.isCounterOffer ? "Lawan Negosiasi (Nego Balik)" : "Pilih Lawan Negosiasi"}</label>
+          <select id="trade-partner-sel" class="select" ${d.isCounterOffer ? "disabled" : ""}>${partnerOpts}</select>
         </div>
+
+        <div class="fairness-box">
+          <div class="fairness-head">
+            <span id="trade-fairness-label">Menghitung neraca nilai…</span>
+            <span id="trade-fairness-vals" style="font-family:var(--font-mono);color:var(--text-muted);"></span>
+          </div>
+          <div class="fairness-bar">
+            <div id="trade-fairness-left" class="fairness-left" style="width:50%"></div>
+            <div id="trade-fairness-right" class="fairness-right" style="width:50%"></div>
+          </div>
+        </div>
+
         <div class="trade-cols">
           <div class="trade-col">
             <h4><span>${from.emoji} Tawaran Kamu</span><span style="color:var(--gold);font-family:var(--font-mono)">${formatMoney(from.cash)}</span></h4>
@@ -1048,6 +1447,12 @@
             <div class="field-group">
               <label class="field-label">Tambah Uang Tunai (jt)</label>
               <input id="trade-give-cash" class="input" type="number" min="0" max="${Math.max(0, from.cash)}" step="10" value="${d.giveCash}">
+              <div class="quick-cash-row">
+                <button type="button" class="quick-cash-chip" data-qside="give" data-qdelta="50">+50</button>
+                <button type="button" class="quick-cash-chip" data-qside="give" data-qdelta="100">+100</button>
+                <button type="button" class="quick-cash-chip" data-qside="give" data-qdelta="250">+250</button>
+                <button type="button" class="quick-cash-chip" data-qside="give" data-qdelta="0">Reset</button>
+              </div>
             </div>
             ${
               from.jailCards > 0
@@ -1061,6 +1466,12 @@
             <div class="field-group">
               <label class="field-label">Minta Uang Tunai (jt)</label>
               <input id="trade-want-cash" class="input" type="number" min="0" max="${Math.max(0, to.cash)}" step="10" value="${d.wantCash}">
+              <div class="quick-cash-row">
+                <button type="button" class="quick-cash-chip" data-qside="want" data-qdelta="50">+50</button>
+                <button type="button" class="quick-cash-chip" data-qside="want" data-qdelta="100">+100</button>
+                <button type="button" class="quick-cash-chip" data-qside="want" data-qdelta="250">+250</button>
+                <button type="button" class="quick-cash-chip" data-qside="want" data-qdelta="0">Reset</button>
+              </div>
             </div>
             ${
               to.jailCards > 0
@@ -1091,18 +1502,52 @@
         };
       });
 
-      $("#trade-give-cash").oninput = (e) => (d.giveCash = Math.max(0, Math.min(from.cash, parseInt(e.target.value, 10) || 0)));
-      $("#trade-want-cash").oninput = (e) => (d.wantCash = Math.max(0, Math.min(to.cash, parseInt(e.target.value, 10) || 0)));
+      $("#trade-body").querySelectorAll("[data-qside]").forEach((btn) => {
+        btn.onclick = () => {
+          MP.Audio.uiClick();
+          const side = btn.dataset.qside;
+          const delta = Number(btn.dataset.qdelta);
+          if (side === "give") {
+            d.giveCash = delta === 0 ? 0 : Math.min(Math.max(0, from.cash), d.giveCash + delta);
+            $("#trade-give-cash").value = d.giveCash;
+          } else {
+            d.wantCash = delta === 0 ? 0 : Math.min(Math.max(0, to.cash), d.wantCash + delta);
+            $("#trade-want-cash").value = d.wantCash;
+          }
+          this._updateFairnessMeter();
+        };
+      });
+
+      $("#trade-give-cash").oninput = (e) => {
+        d.giveCash = Math.max(0, Math.min(from.cash, parseInt(e.target.value, 10) || 0));
+        this._updateFairnessMeter();
+      };
+      $("#trade-want-cash").oninput = (e) => {
+        d.wantCash = Math.max(0, Math.min(to.cash, parseInt(e.target.value, 10) || 0));
+        this._updateFairnessMeter();
+      };
       const gj = $("#trade-give-jail");
-      if (gj) gj.onchange = (e) => (d.giveJailCards = e.target.checked ? 1 : 0);
+      if (gj) {
+        gj.onchange = (e) => {
+          d.giveJailCards = e.target.checked ? 1 : 0;
+          this._updateFairnessMeter();
+        };
+      }
       const wj = $("#trade-want-jail");
-      if (wj) wj.onchange = (e) => (d.wantJailCards = e.target.checked ? 1 : 0);
+      if (wj) {
+        wj.onchange = (e) => {
+          d.wantJailCards = e.target.checked ? 1 : 0;
+          this._updateFairnessMeter();
+        };
+      }
+
+      this._updateFairnessMeter();
 
       $("#trade-foot").innerHTML = `
         <button id="trade-cancel-btn" class="btn btn-ghost btn-sm" style="flex:0 0 auto;">Batal</button>
-        <button id="trade-send-btn" class="btn btn-gold" style="flex:0 0 auto;padding:10px 22px;">🤝 Kirim Penawaran</button>
+        <button id="trade-send-btn" class="btn btn-gold" style="flex:0 0 auto;padding:10px 22px;">${d.isCounterOffer ? "🔄 Kirim Nego Balik" : "🤝 Kirim Penawaran"}</button>
       `;
-      $("#trade-cancel-btn").onclick = () => ($("#trade-modal").hidden = true);
+      $("#trade-cancel-btn").onclick = () => this._cancelTradeModal();
       $("#trade-send-btn").onclick = () => {
         const offer = {
           fromId: d.fromId,
@@ -1112,8 +1557,15 @@
           giveCash: d.giveCash,
           wantCash: d.wantCash,
           giveJailCards: d.giveJailCards,
-          wantJailCards: d.wantJailCards
+          wantJailCards: d.wantJailCards,
+          resumeBotAfter: !!d.resumeBotAfter
         };
+        const check = this.engine.validateTrade(offer);
+        if (!check.ok) {
+          this.showToast("Tawaran Tidak Valid", check.reason, "crimson");
+          return;
+        }
+        this.tradeDraft = null;
         $("#trade-modal").hidden = true;
         this.dispatch("tradePropose", offer);
       };
@@ -1129,14 +1581,28 @@
 
       const listStr = (tiles, cash, jail) => {
         const items = [];
-        (tiles || []).forEach((id) => items.push(`<div>${TILES[id].icon} <b>${this._esc(TILES[id].name)}</b></div>`));
+        (tiles || []).forEach((id) => {
+          const t = TILES[id];
+          const grp = t.group ? GROUPS[t.group] : null;
+          items.push(
+            `<div style="display:flex;align-items:center;gap:6px;"><span class="asset-swatch" style="background:${grp ? grp.color : "#666"}"></span><span>${t.icon} <b>${this._esc(t.name)}</b></span></div>`
+          );
+        });
         if (cash > 0) items.push(`<div>💵 <b>${formatMoney(cash)}</b></div>`);
         if (jail > 0) items.push(`<div>🪪 <b>Kartu Bebas KPK</b></div>`);
         return items.length ? items.join("") : `<div style="color:var(--text-muted)">Tidak ada</div>`;
       };
 
+      const quoteHtml = offer.botMessage
+        ? `<div class="deed-owner-bar" style="border-left:3px solid ${from.color};font-style:italic;">
+            <span>“${this._esc(offer.botMessage)}”</span>
+            <span style="color:${from.color}">${from.emoji} ${this._esc(from.name)}</span>
+          </div>`
+        : "";
+
       $("#trade-body").innerHTML = `
         <p style="margin:0;color:var(--text-soft);"><b>${from.emoji} ${this._esc(from.name)}</b> mengajukan kesepakatan kepada <b>${to.emoji} ${this._esc(to.name)}</b>:</p>
+        ${quoteHtml}
         <div class="trade-cols">
           <div class="trade-col">
             <h4>Kamu Terima</h4>
@@ -1150,13 +1616,31 @@
       `;
 
       $("#trade-foot").innerHTML = `
-        <button id="trade-reject-btn" class="btn btn-crimson">Tolak</button>
-        <button id="trade-accept-btn" class="btn btn-jade">✅ Terima Kesepakatan</button>
+        <button id="trade-reject-btn" class="btn btn-crimson btn-sm">Tolak</button>
+        <button id="trade-counter-btn" class="btn btn-ghost btn-sm">🔄 Nego Balik</button>
+        <button id="trade-accept-btn" class="btn btn-jade">✅ Terima</button>
       `;
 
       $("#trade-reject-btn").onclick = () => {
         $("#trade-modal").hidden = true;
         this.dispatch("tradeRespond", { accept: false });
+      };
+      $("#trade-counter-btn").onclick = () => {
+        MP.Audio.uiClick();
+        const counterPayload = {
+          fromId: offer.toId,
+          toId: offer.fromId,
+          giveTiles: offer.wantTiles || [],
+          wantTiles: offer.giveTiles || [],
+          giveCash: offer.wantCash || 0,
+          wantCash: offer.giveCash || 0,
+          giveJailCards: offer.wantJailCards || 0,
+          wantJailCards: offer.giveJailCards || 0,
+          resumeBotAfter: !!offer.resumeBotAfter,
+          isCounterOffer: true
+        };
+        this.dispatch("tradeRespond", { accept: false, skipResume: true });
+        this.openTradeModal(counterPayload);
       };
       $("#trade-accept-btn").onclick = () => {
         $("#trade-modal").hidden = true;

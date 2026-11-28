@@ -107,6 +107,14 @@
       this.confetti = [];
       this.potCoins = [];
       this.flyingCard = null;
+      this.lanternFlames = [];
+      this.pathMarkers = [];
+      this.siblingGlows = [];
+      this.leaderCrown = null;
+      this.sirenBeacon = null;
+      this.sirenTimer = 0;
+      this.focusTarget = null;
+      this.leaderId = -1;
 
       this.stateRef = null;
       this.hoverIndex = -1;
@@ -133,12 +141,12 @@
 
       // Camera spherical coordinates + spring target
       this.cam = {
-        az: 0.65,
-        po: 0.72,
-        zoom: 1.15,
-        taz: 0,
-        tpo: 0.84,
-        tz: 1.0,
+        az: 0.52,
+        po: 0.78,
+        zoom: 1.24,
+        taz: 0.52,
+        tpo: 0.78,
+        tz: 1.24,
         fx: 0,
         fz: 0,
         ambientOrbit: true
@@ -444,6 +452,18 @@
       // Shared Building Geometries & Materials
       this._initBuildingAssets();
 
+      // Luxury Tabletop Diorama (textured walnut mat + 4 corner brass lantern bowls + dice arena brass ring)
+      this._initTableDiorama();
+
+      // 4 Miniature 3D Corner Landmarks (GAJI Arch, KPK Bars, Rebahan Parasol, Razia Siren Cone)
+      this._initCornerLandmarks();
+
+      // Orbiting 3D Golden Sultan Crown for #1 Net Worth leader
+      this._initLeaderCrown();
+
+      // Reachable Dice Path Preview (2..12) + Sibling Color-Group Highlight Pool
+      this._initTacticalMarkers();
+
       // Subtle floating warm golden ambient motes
       const count = 90;
       const dp = new Float32Array(count * 3);
@@ -464,6 +484,265 @@
       });
       this.dust = new THREE.Points(dGeo, this.dustMat);
       this.scene.add(this.dust);
+    }
+
+    _initTableDiorama() {
+      // Radial-faded textured Nusantara walnut/teak tabletop mat underneath the plinth
+      const c = makeCanvas(512, 512);
+      const g = c.getContext("2d");
+      const gr = g.createRadialGradient(256, 256, 70, 256, 256, 252);
+      gr.addColorStop(0, "rgba(46, 33, 22, 0.88)");
+      gr.addColorStop(0.58, "rgba(28, 20, 14, 0.65)");
+      gr.addColorStop(0.84, "rgba(18, 13, 10, 0.22)");
+      gr.addColorStop(1, "rgba(12, 9, 7, 0)");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 512, 512);
+
+      // Subtle engraved concentric brass table inlay rings
+      g.strokeStyle = "rgba(226, 179, 78, 0.14)";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(256, 256, 194, 0, Math.PI * 2);
+      g.stroke();
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(256, 256, 206, 0, Math.PI * 2);
+      g.stroke();
+
+      this.tableMat = new THREE.MeshBasicMaterial({
+        map: this._makeTex(c),
+        transparent: true,
+        depthWrite: false
+      });
+      const tablePlane = new THREE.Mesh(new THREE.PlaneGeometry(25, 25), this.tableMat);
+      tablePlane.rotation.x = -Math.PI / 2;
+      tablePlane.position.y = -0.708;
+      this.scene.add(tablePlane);
+
+      // Subtle gilded brass ring around the center dice arena
+      const diceRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.48, 0.022, 8, 48),
+        this.brassMat
+      );
+      diceRing.rotation.x = Math.PI / 2;
+      diceRing.position.set(0, 0.026, 0.56);
+      this.scene.add(diceRing);
+
+      // 4 Ornamental Brass Corner Lantern Bowls on the table outside the board
+      const bowlGeo = new THREE.CylinderGeometry(0.32, 0.22, 0.22, 16);
+      const rimGeo = new THREE.TorusGeometry(0.32, 0.025, 8, 20);
+      const flameGeo = new THREE.SphereGeometry(0.11, 12, 12);
+      const bowlMat = new THREE.MeshStandardMaterial({
+        color: this._lc("#3a2818"),
+        roughness: 0.36,
+        metalness: 0.55
+      });
+
+      [
+        [-7.15, -7.15],
+        [7.15, -7.15],
+        [-7.15, 7.15],
+        [7.15, 7.15]
+      ].forEach(([lx, lz], idx) => {
+        const grp = new THREE.Group();
+        grp.position.set(lx, -0.6, lz);
+
+        const bowl = new THREE.Mesh(bowlGeo, bowlMat);
+        bowl.position.y = 0.11;
+        bowl.castShadow = true;
+        grp.add(bowl);
+
+        const rim = new THREE.Mesh(rimGeo, this.brassMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.y = 0.22;
+        grp.add(rim);
+
+        const flameMat = new THREE.MeshBasicMaterial({
+          color: 0xffc75f,
+          transparent: true,
+          opacity: 0.92
+        });
+        const flame = new THREE.Mesh(flameGeo, flameMat);
+        flame.scale.set(0.9, 1.4, 0.9);
+        flame.position.y = 0.27;
+        grp.add(flame);
+
+        const glowHalo = new THREE.Mesh(
+          new THREE.CircleGeometry(0.48, 20),
+          new THREE.MeshBasicMaterial({
+            color: 0xffb84d,
+            transparent: true,
+            opacity: 0.16,
+            depthWrite: false
+          })
+        );
+        glowHalo.rotation.x = -Math.PI / 2;
+        glowHalo.position.y = 0.02;
+        grp.add(glowHalo);
+
+        this.lanternFlames.push({ mesh: flame, mat: flameMat, phase: idx * 1.7 });
+        this.scene.add(grp);
+      });
+    }
+
+    _initCornerLandmarks() {
+      const darkIron = new THREE.MeshStandardMaterial({
+        color: this._lc("#272e3a"),
+        roughness: 0.42,
+        metalness: 0.65
+      });
+      const crimsonMat = new THREE.MeshStandardMaterial({
+        color: this._lc("#c8102e"),
+        roughness: 0.36
+      });
+      const whiteMat = new THREE.MeshStandardMaterial({
+        color: this._lc("#f8f2e4"),
+        roughness: 0.38
+      });
+      const orangeMat = new THREE.MeshStandardMaterial({
+        color: this._lc("#eb7b24"),
+        roughness: 0.38
+      });
+      const tealMat = new THREE.MeshStandardMaterial({
+        color: this._lc("#218f8f"),
+        roughness: 0.4
+      });
+
+      // Corner 0 (GAJI UMR): Golden Gateway Arch tucked cleanly on outer edge
+      if (this.tileMeshes[0]) {
+        const g0 = new THREE.Group();
+        g0.position.set(0.46, TILE_H / 2, 0.46);
+        g0.rotation.y = -Math.PI / 4;
+        const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.4, 8), this.brassMat);
+        pL.position.set(-0.16, 0.2, 0);
+        const pR = pL.clone();
+        pR.position.x = 0.16;
+        const beamRed = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.055, 0.05), crimsonMat);
+        beamRed.position.set(0, 0.41, 0);
+        const beamWht = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.05), whiteMat);
+        beamWht.position.set(0, 0.36, 0);
+        g0.add(pL, pR, beamRed, beamWht);
+        this.tileMeshes[0].add(g0);
+      }
+
+      // Corner 10 (Dipanggil KPK): Miniature KPK Open-Top Barred Interrogation Cage
+      if (this.tileMeshes[10]) {
+        const g10 = new THREE.Group();
+        g10.position.set(-0.46, TILE_H / 2, 0.46);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.36), darkIron);
+        base.position.y = 0.015;
+        g10.add(base);
+        // Open top perimeter frame with KPK orange collar accent so iron bars are clearly visible from above
+        [
+          [0, 0.33, -0.15, 0.34, 0.032, 0.032],
+          [0, 0.33, 0.15, 0.34, 0.032, 0.032],
+          [-0.15, 0.33, 0, 0.032, 0.032, 0.34],
+          [0.15, 0.33, 0, 0.032, 0.032, 0.34]
+        ].forEach(([fx, fy, fz, fw, fh, fd]) => {
+          const rim = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), orangeMat);
+          rim.position.set(fx, fy, fz);
+          g10.add(rim);
+        });
+        const barGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.32, 6);
+        [
+          [-0.14, -0.14], [0, -0.14], [0.14, -0.14],
+          [-0.14, 0.14],  [0, 0.14],  [0.14, 0.14],
+          [-0.14, 0],     [0.14, 0]
+        ].forEach(([bx, bz]) => {
+          const bar = new THREE.Mesh(barGeo, darkIron);
+          bar.position.set(bx, 0.17, bz);
+          g10.add(bar);
+        });
+        this.tileMeshes[10].add(g10);
+      }
+
+      // Corner 20 (Rebahan): Cozy Umbrella Parasol & Lounger Cushion
+      if (this.tileMeshes[20]) {
+        const g20 = new THREE.Group();
+        g20.position.set(-0.46, TILE_H / 2, -0.46);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.38, 8), this.brassMat);
+        pole.position.y = 0.19;
+        const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.12, 8), tealMat);
+        canopy.position.y = 0.39;
+        const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.14), orangeMat);
+        cushion.position.set(0.06, 0.03, 0.08);
+        cushion.rotation.y = 0.5;
+        g20.add(pole, canopy, cushion);
+        this.tileMeshes[20].add(g20);
+      }
+
+      // Corner 30 (Damai di Tempat): Razia Traffic Cone + Animated Siren Beacon
+      if (this.tileMeshes[30]) {
+        const g30 = new THREE.Group();
+        g30.position.set(0.46, TILE_H / 2, -0.46);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 12), orangeMat);
+        cone.position.set(-0.08, 0.125, 0.06);
+        const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.045, 12), whiteMat);
+        stripe.position.set(-0.08, 0.13, 0.06);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.32, 10), darkIron);
+        post.position.set(0.09, 0.16, -0.05);
+        this.sirenMat = new THREE.MeshStandardMaterial({
+          color: this._lc("#e02438"),
+          emissive: this._lc("#ff1e38"),
+          emissiveIntensity: 0.7,
+          roughness: 0.2
+        });
+        this.sirenBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), this.sirenMat);
+        this.sirenBeacon.position.set(0.09, 0.35, -0.05);
+        g30.add(cone, stripe, post, this.sirenBeacon);
+        this.tileMeshes[30].add(g30);
+      }
+    }
+
+    _initLeaderCrown() {
+      const crown = new THREE.Group();
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.024, 8, 20), this.brassMat);
+      band.rotation.x = Math.PI / 2;
+      crown.add(band);
+      const spikeGeo = new THREE.ConeGeometry(0.028, 0.095, 6);
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const sp = new THREE.Mesh(spikeGeo, this.brassMat);
+        sp.position.set(Math.cos(ang) * 0.11, 0.055, Math.sin(ang) * 0.11);
+        crown.add(sp);
+      }
+      crown.visible = false;
+      this.leaderCrown = crown;
+      this.scene.add(crown);
+    }
+
+    _initTacticalMarkers() {
+      // Pool of 11 subtle diamond pips showing reachable dice landing spots (2..12)
+      const pipGeo = new THREE.OctahedronGeometry(0.095, 0);
+      for (let k = 0; k < 11; k++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xe5ab31,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false
+        });
+        const m = new THREE.Mesh(pipGeo, mat);
+        m.scale.set(1, 0.35, 1);
+        m.visible = false;
+        this.scene.add(m);
+        this.pathMarkers.push(m);
+      }
+
+      // Pool of 4 sibling highlight frames when hovering any color-group property
+      const glowGeo = new THREE.PlaneGeometry(1, 1);
+      for (let k = 0; k < 4; k++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xffd15c,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false
+        });
+        const m = new THREE.Mesh(glowGeo, mat);
+        m.rotation.x = -Math.PI / 2;
+        m.visible = false;
+        this.scene.add(m);
+        this.siblingGlows.push(m);
+      }
     }
 
     _initBuildingAssets() {
@@ -688,9 +967,13 @@
       const cx = 512;
       const g = this.centerCanvas.getContext("2d");
 
-      // Rich Nusantara deep slate-teal lacquered felt
+      // Rich Nusantara lacquered felt tailored to theme
       const gr = g.createRadialGradient(cx, cx * 0.88, 60, cx, cx, 740);
-      if (this.theme === "light") {
+      if (this.theme === "sunset") {
+        gr.addColorStop(0, "#4e221d");
+        gr.addColorStop(0.62, "#2c1312");
+        gr.addColorStop(1, "#16090a");
+      } else if (this.theme === "light") {
         gr.addColorStop(0, "#1c3847");
         gr.addColorStop(0.65, "#122633");
         gr.addColorStop(1, "#0b1822");
@@ -1270,25 +1553,45 @@
     // ---------- Public Control API ----------
 
     setTheme(theme) {
-      this.theme = theme === "light" ? "light" : "dark";
+      this.theme = theme === "light" ? "light" : theme === "sunset" ? "sunset" : "dark";
       if (!this.ready) return;
 
       if (this.theme === "light") {
         this.hemiLight.color.setHex(0xffffff);
         this.hemiLight.groundColor.setHex(0x8a7961);
-        this.hemiLight.intensity = 1.05;
+        this.hemiLight.intensity = 1.08;
+        this.sunLight.color.setHex(0xfff7e6);
         this.sunLight.intensity = 1.25;
-        this.rimLight.intensity = 0.35;
-        this.warmLight.intensity = 0.35;
-        this.dustMat.opacity = 0.14;
+        this.rimLight.color.setHex(0x8ac4eb);
+        this.rimLight.intensity = 0.32;
+        this.warmLight.intensity = 0.32;
+        this.dustMat.opacity = 0.12;
+        this.lanternFlames.forEach((f) => (f.mesh.visible = false));
+        if (this.tableMat) this.tableMat.opacity = 0.45;
+      } else if (this.theme === "sunset") {
+        this.hemiLight.color.setHex(0xffd4a8);
+        this.hemiLight.groundColor.setHex(0x3a1c1a);
+        this.hemiLight.intensity = 0.95;
+        this.sunLight.color.setHex(0xffa75e);
+        this.sunLight.intensity = 1.38;
+        this.rimLight.color.setHex(0xe86b58);
+        this.rimLight.intensity = 1.15;
+        this.warmLight.intensity = 0.95;
+        this.dustMat.opacity = 0.5;
+        this.lanternFlames.forEach((f) => (f.mesh.visible = true));
+        if (this.tableMat) this.tableMat.opacity = 0.95;
       } else {
         this.hemiLight.color.setHex(0xfff4e0);
         this.hemiLight.groundColor.setHex(0x1b2636);
         this.hemiLight.intensity = 0.9;
+        this.sunLight.color.setHex(0xfff1d6);
         this.sunLight.intensity = 1.25;
+        this.rimLight.color.setHex(0x5ea3d6);
         this.rimLight.intensity = 0.95;
         this.warmLight.intensity = 0.72;
         this.dustMat.opacity = 0.42;
+        this.lanternFlames.forEach((f) => (f.mesh.visible = true));
+        if (this.tableMat) this.tableMat.opacity = 0.9;
       }
 
       const st = this.stateRef;
@@ -1327,6 +1630,9 @@
       this.tileKey.fill("");
       this.tileLift.fill(0);
       this.tileVel.fill(0);
+      this.leaderId = -1;
+      this.focusTarget = null;
+      this.sirenTimer = 0;
       for (let i = 0; i < 40; i++) {
         this._syncBuildings(i, 0);
       }
@@ -1340,9 +1646,27 @@
     setLobbyMode(inLobby) {
       this.cam.ambientOrbit = !!inLobby;
       if (inLobby) {
-        this.cam.tpo = 0.76;
-        this.cam.tz = 1.06;
+        this.cam.tpo = 0.78;
+        this.cam.tz = 1.24;
       }
+    }
+
+    setLeaderId(playerId) {
+      this.leaderId = typeof playerId === "number" ? playerId : -1;
+    }
+
+    focusTile(tileIndex, durationMs) {
+      if (!this.ready || tileIndex < 0 || tileIndex >= 40) return;
+      const [X, Y] = tileCenter(tileIndex);
+      this.focusTarget = {
+        x: wx(X) * 0.42,
+        z: wx(Y) * 0.42,
+        until: performance.now() + (durationMs || 1500)
+      };
+    }
+
+    triggerSiren(durationSec) {
+      this.sirenTimer = Math.max(this.sirenTimer, durationSec || 3.2);
     }
 
     setCameraPreset(key) {
@@ -1360,11 +1684,62 @@
     }
 
     resetCamera() {
+      this.focusTarget = null;
       return this.setCameraPreset("iso");
     }
 
     shake(mag) {
       this.shakeMag = Math.max(this.shakeMag, mag || 0.22);
+    }
+
+    spawnSpeech(text, borderColor, tileIndex) {
+      if (!this.ready || !text) return;
+      const [X, Y] = tileCenter(tileIndex);
+      const cn = makeCanvas(640, 128);
+      const g = cn.getContext("2d");
+
+      g.font = '700 34px "Plus Jakarta Sans",system-ui,sans-serif';
+      const w = Math.min(600, Math.max(220, g.measureText(text).width + 64));
+      const x = (640 - w) / 2;
+      const y = 24;
+      const h = 76;
+      const r = 34;
+
+      g.fillStyle = "rgba(14, 22, 32, 0.92)";
+      g.strokeStyle = borderColor || "#e5ab31";
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.lineTo(x + w - r, y);
+      g.quadraticCurveTo(x + w, y, x + w, y + r);
+      g.lineTo(x + w, y + h - r);
+      g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      g.lineTo(x + r, y + h);
+      g.quadraticCurveTo(x, y + h, x, y + h - r);
+      g.lineTo(x, y + r);
+      g.quadraticCurveTo(x, y, x + r, y);
+      g.closePath();
+      g.fill();
+      g.stroke();
+
+      g.fillStyle = "#f7f1e3";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(text, 320, y + h / 2 + 1);
+
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this._makeTex(cn),
+          depthTest: false,
+          transparent: true
+        })
+      );
+      sp.scale.set(2.55, 0.51, 1);
+      sp.renderOrder = 15;
+      const yPos = TOP + (this.tileLift[tileIndex] || 0) + 1.48;
+      sp.position.set(wx(X), yPos, wx(Y));
+      this.scene.add(sp);
+      this.popups.push({ sp, t: 0, tileIndex, y: yPos, maxT: 2.35, baseW: 2.55, baseH: 0.51 });
     }
 
     spawnPopup(text, color, tileIndex) {
@@ -1598,12 +1973,36 @@
       this.cam.po += (this.cam.tpo - this.cam.po) * ke;
       this.cam.zoom += (this.cam.tz - this.cam.zoom) * ke;
 
-      // Subtle camera focus tracking when a pawn moves
+      // Subtle camera focus tracking (moving pawn or dramatic focusTile)
       let mover = st && st.players ? st.players.find((p) => p.animPos) : null;
-      const targetFx = mover ? wx(mover.animPos.x) * 0.36 : 0;
-      const targetFz = mover ? wx(mover.animPos.y) * 0.36 : 0;
+      let targetFx = 0;
+      let targetFz = 0;
+      if (!this.cam.ambientOrbit) {
+        if (mover) {
+          targetFx = wx(mover.animPos.x) * 0.36;
+          targetFz = wx(mover.animPos.y) * 0.36;
+        } else if (this.focusTarget && now < this.focusTarget.until && (!this.drag || !this.drag.moved)) {
+          targetFx = this.focusTarget.x;
+          targetFz = this.focusTarget.z;
+        }
+      }
       this.cam.fx += (targetFx - this.cam.fx) * ke * 0.65;
       this.cam.fz += (targetFz - this.cam.fz) * ke * 0.65;
+
+      // Smooth frustum offset when desktop split-lobby drawer sits on the right
+      const wantOffset = this.cam.ambientOrbit && global.innerWidth >= 1024 ? Math.round(this.vw * 0.165) : 0;
+      if (this._curViewOff === undefined) {
+        this._curViewOff = wantOffset;
+        if (wantOffset > 0) this.camera.setViewOffset(this.vw, this.vh, wantOffset, 0, this.vw, this.vh);
+      } else if (Math.abs(wantOffset - this._curViewOff) > 0.5) {
+        this._curViewOff += (wantOffset - this._curViewOff) * ke;
+        if (Math.abs(this._curViewOff) < 0.8 && wantOffset === 0) {
+          this._curViewOff = 0;
+          this.camera.clearViewOffset();
+        } else {
+          this.camera.setViewOffset(this.vw, this.vh, this._curViewOff, 0, this.vw, this.vh);
+        }
+      }
 
       // Camera shake decay
       let sx = 0, sy = 0;
@@ -1627,6 +2026,29 @@
         this.cam.fz + baseR * sp * Math.cos(az)
       );
       this.camera.lookAt(this.cam.fx, 0, this.cam.fz);
+
+      // Flickering warm brass corner candle bowls
+      this.lanternFlames.forEach((f) => {
+        if (!f.mesh.visible) return;
+        const flick = 0.88 + 0.16 * Math.sin(now / 150 + f.phase) + 0.08 * Math.cos(now / 73 + f.phase * 2);
+        f.mesh.scale.set(0.86 * flick, 1.35 * flick, 0.86 * flick);
+        f.mat.opacity = 0.78 + 0.2 * flick;
+      });
+
+      // Police Razia siren beacon animation on corner tile 30
+      if (this.sirenMat) {
+        if (this.sirenTimer > 0) {
+          this.sirenTimer = Math.max(0, this.sirenTimer - dt);
+          const redPhase = Math.floor(now / 120) % 2 === 0;
+          this.sirenMat.color.setHex(redPhase ? 0xff1e38 : 0x268cff);
+          this.sirenMat.emissive.setHex(redPhase ? 0xff1e38 : 0x268cff);
+          this.sirenMat.emissiveIntensity = 1.6;
+        } else {
+          this.sirenMat.color.setHex(0xc82032);
+          this.sirenMat.emissive.setHex(0x88101c);
+          this.sirenMat.emissiveIntensity = 0.4 + 0.25 * Math.sin(now / 520);
+        }
+      }
 
       // Update all 40 tiles (ownership textures, buildings, spring lift, intro drop-in)
       const props = st ? st.properties : null;
@@ -1691,7 +2113,8 @@
       }
 
       const introDone = it > 1.35;
-      this.diceMeshes.forEach((m) => (m.visible = it > 1.0 && !this.cam.ambientOrbit));
+      // Show dice on the board even during the live split-lobby showcase so the tabletop feels complete!
+      this.diceMeshes.forEach((m) => (m.visible = it > 1.0));
       this._updateDice();
 
       // Active player tile highlight glow
@@ -1707,7 +2130,70 @@
         this.activeGlow.visible = false;
       }
 
-      // Update all 3D pawns
+      // Hover Sibling Color-Group Highlight (shows full set when hovering any property tile!)
+      const hovTile = this.hoverIndex >= 0 ? TILES[this.hoverIndex] : null;
+      const sibIds =
+        hovTile && hovTile.group && !this.cam.ambientOrbit
+          ? MP.Data.getGroupTileIds(hovTile.group)
+          : [];
+      for (let k = 0; k < this.siblingGlows.length; k++) {
+        const sg = this.siblingGlows[k];
+        if (k < sibIds.length && introDone) {
+          const tid = sibIds[k];
+          const r = tileRect(tid);
+          sg.visible = true;
+          sg.position.set(wx(r.x + r.w / 2), TOP + (this.tileLift[tid] || 0) + 0.014, wx(r.y + r.h / 2));
+          sg.scale.set(r.w * KW - 0.04, r.h * KW - 0.04, 1);
+          sg.material.color.copy(this._lc(GROUPS[hovTile.group].color));
+          sg.material.opacity = tid === this.hoverIndex ? 0.32 : 0.2 + 0.08 * Math.sin(now / 220);
+        } else {
+          sg.visible = false;
+        }
+      }
+
+      // Reachable Dice Path Preview (2..12 steps ahead when a human is ready to roll!)
+      const showPath =
+        introDone &&
+        !this.cam.ambientOrbit &&
+        st &&
+        st.phase === "AWAIT_ROLL" &&
+        curPlayer &&
+        !curPlayer.isBot &&
+        !curPlayer.inJail &&
+        !curPlayer.bankrupt;
+
+      for (let k = 0; k < this.pathMarkers.length; k++) {
+        const pm = this.pathMarkers[k];
+        if (showPath) {
+          const steps = k + 2; // 2..12
+          const tid = (curPlayer.pos + steps) % 40;
+          const [cx2, cy2] = tileCenter(tid);
+          const tInfo = TILES[tid];
+          const ps = props ? props[tid] : null;
+          let colHex = "#e5ab31"; // unowned buyable or neutral
+          if (ps && ps.ownerId !== null && ps.ownerId !== curPlayer.id && !ps.mortgaged) {
+            colHex = "#e84855"; // enemy rent warning!
+          } else if (tInfo.type === "tax" || tInfo.type === "gojail") {
+            colHex = "#e84855";
+          } else if ((ps && ps.ownerId === curPlayer.id) || tInfo.type === "go" || tInfo.type === "free") {
+            colHex = "#29ba78"; // safe / bonus!
+          }
+          pm.visible = true;
+          pm.material.color.copy(this._lc(colHex));
+          pm.material.opacity = 0.58 + 0.26 * Math.sin(now / 280 - k * 0.45);
+          pm.position.set(
+            wx(cx2),
+            TOP + (this.tileLift[tid] || 0) + 0.09 + Math.sin(now / 300 - k * 0.4) * 0.03,
+            wx(cy2)
+          );
+          pm.rotation.y = now / 900 + k * 0.3;
+        } else {
+          pm.visible = false;
+        }
+      }
+
+      // Update all 3D pawns + Orbiting Golden Sultan Crown for #1 leader
+      let crownPlaced = false;
       if (st && st.players) {
         const totalP = st.players.length;
         st.players.forEach((p, idx) => {
@@ -1740,8 +2226,20 @@
             const pulse = 1 + Math.sin(now / 220) * 0.1;
             ring.scale.set(pulse, pulse, 1);
           }
+
+          if (this.leaderCrown && g.visible && p.id === this.leaderId && st.turnNumber >= 2) {
+            this.leaderCrown.visible = true;
+            this.leaderCrown.position.set(
+              g.position.x,
+              g.position.y + 1.24 + Math.sin(now / 320) * 0.04,
+              g.position.z
+            );
+            this.leaderCrown.rotation.y = now / 950;
+            crownPlaced = true;
+          }
         });
       }
+      if (this.leaderCrown && !crownPlaced) this.leaderCrown.visible = false;
 
       // Flying drawn card animation
       if (this.flyingCard) {
@@ -1764,15 +2262,18 @@
         }
       }
 
-      // Floating currency / emote popups
+      // Floating currency / speech / emote popups
       for (let i = this.popups.length - 1; i >= 0; i--) {
         const q = this.popups[i];
+        const maxT = q.maxT || 1.65;
+        const bw = q.baseW || 1.75;
+        const bh = q.baseH || 0.44;
         q.t += dt;
-        q.sp.position.y = q.y + q.t * 0.85;
-        q.sp.material.opacity = Math.min(1, (1.65 - q.t) * 2.2);
-        const sc = 1 + Math.max(0, 0.22 - q.t) * 1.8;
-        q.sp.scale.set(1.75 * sc, 0.44 * sc, 1);
-        if (q.t > 1.65) {
+        q.sp.position.y = q.y + q.t * (q.baseW ? 0.55 : 0.85);
+        q.sp.material.opacity = Math.min(1, (maxT - q.t) * 2.2);
+        const sc = 1 + Math.max(0, 0.22 - q.t) * 1.4;
+        q.sp.scale.set(bw * sc, bh * sc, 1);
+        if (q.t > maxT) {
           this.scene.remove(q.sp);
           q.sp.material.map.dispose();
           q.sp.material.dispose();
@@ -1969,6 +2470,13 @@
       if (!this.renderer) return;
       this.renderer.setSize(this.vw, this.vh);
       this.camera.aspect = this.vw / this.vh;
+      const wantOffset = this.cam.ambientOrbit && global.innerWidth >= 1024 ? Math.round(this.vw * 0.165) : 0;
+      this._curViewOff = wantOffset;
+      if (wantOffset > 0) {
+        this.camera.setViewOffset(this.vw, this.vh, wantOffset, 0, this.vw, this.vh);
+      } else {
+        this.camera.clearViewOffset();
+      }
       this.camera.updateProjectionMatrix();
     }
   }

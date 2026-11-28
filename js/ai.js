@@ -152,7 +152,14 @@
       }
 
       // 2. Build houses/hotels on owned monopolies
-      const maxBuildsThisTurn = level === "sultan" ? 4 : level === "licik" ? 2 : 1;
+      const maxBuildsThisTurn =
+        engine.state.worldEvent?.id === "diskon_bangun"
+          ? 5
+          : level === "sultan"
+            ? 4
+            : level === "licik"
+              ? 2
+              : 1;
       const simHouses = {};
       Object.entries(engine.state.properties).forEach(([id, ps]) => {
         simHouses[id] = ps.houses || 0;
@@ -168,15 +175,15 @@
           const ids = getGroupTileIds(groupId);
           if (ids.some((id) => engine.state.properties[id]?.mortgaged)) continue;
 
+          const cost = engine.getHouseCost ? engine.getHouseCost(groupId) : grp.houseCost;
           const minH = Math.min(...ids.map((id) => simHouses[id] || 0));
           for (const id of ids) {
             const curH = simHouses[id] || 0;
             if (curH >= 5) continue;
             if (engine.state.rules.evenBuild && curH > minH) continue;
-            if (simCash - grp.houseCost >= minCash) {
-              // Prefer orange/red/yellow/green high ROI groups
-              const priority = (TILES[id].rents[curH + 1] - TILES[id].rents[curH]) / grp.houseCost;
-              candidates.push({ id, cost: grp.houseCost, priority });
+            if (simCash - cost >= minCash) {
+              const priority = (TILES[id].rents[curH + 1] - TILES[id].rents[curH]) / cost;
+              candidates.push({ id, cost, priority });
             }
           }
         }
@@ -197,7 +204,6 @@
       while (player.cash < 0 && guard < 80) {
         guard++;
 
-        // First try mortgaging non-monopoly unbuilt properties
         const ownIds = Object.keys(engine.state.properties)
           .map(Number)
           .filter((id) => engine.state.properties[id]?.ownerId === player.id);
@@ -215,7 +221,6 @@
           if (engine.mortgageProperty(player.id, nonMonopolyMortgageable[0], true)) continue;
         }
 
-        // Next sell highest-level buildings (respecting even-build)
         const withHouses = ownIds.filter((id) => (engine.state.properties[id]?.houses || 0) > 0);
         if (withHouses.length) {
           withHouses.sort((a, b) => {
@@ -234,7 +239,6 @@
           if (sold) continue;
         }
 
-        // Finally mortgage remaining unmortgaged properties (including monopolies now emptied of buildings)
         const anyMortgageable = ownIds.filter((id) => !engine.state.properties[id].mortgaged);
         if (anyMortgageable.length) {
           anyMortgageable.sort((a, b) => TILES[a].price - TILES[b].price);
@@ -245,6 +249,24 @@
       }
     },
 
+    // Estimate market + strategic value of both sides for UI Fairness Meter & AI decisions
+    estimateOfferValues(engine, offer) {
+      const level = engine.state.rules.aiLevel || "licik";
+      let giveVal = (offer.giveCash || 0) + (offer.giveJailCards || 0) * 55;
+      (offer.giveTiles || []).forEach((id) => {
+        giveVal += strategicTileValue(engine.state, id, offer.toId, level);
+      });
+
+      let wantVal = (offer.wantCash || 0) + (offer.wantJailCards || 0) * 55;
+      (offer.wantTiles || []).forEach((id) => {
+        const toVal = strategicTileValue(engine.state, id, offer.toId, level);
+        const fromVal = strategicTileValue(engine.state, id, offer.fromId, level);
+        wantVal += Math.max(toVal, fromVal * 0.92);
+      });
+
+      return { giveVal: Math.round(giveVal), wantVal: Math.round(wantVal) };
+    },
+
     // Evaluate a human-proposed trade to an AI bot
     evaluateTrade(engine, offer) {
       const bot = engine.getPlayer(offer.toId);
@@ -252,25 +274,9 @@
       const level = engine.state.rules.aiLevel || "licik";
       if (!bot || !from) return { accept: false, reason: "Pemain tidak valid." };
 
-      // Value what the bot RECEIVES
-      let gain = offer.giveCash + (offer.giveJailCards || 0) * 55;
-      (offer.giveTiles || []).forEach((id) => {
-        gain += strategicTileValue(engine.state, id, bot.id, level);
-      });
+      const { giveVal: gain, wantVal: loss } = this.estimateOfferValues(engine, offer);
 
-      // Value what the bot GIVES UP
-      let loss = offer.wantCash + (offer.wantJailCards || 0) * 55;
-      (offer.wantTiles || []).forEach((id) => {
-        const myVal = strategicTileValue(engine.state, id, bot.id, level);
-        const theirVal = strategicTileValue(engine.state, id, from.id, level);
-        // Smart bots penalize giving the human their final monopoly tile!
-        const monopolyDanger =
-          level === "santuy" ? myVal : Math.max(myVal, theirVal * (level === "sultan" ? 1.05 : 0.92));
-        loss += monopolyDanger;
-      });
-
-      // Never leave bot nearly broke unless getting a huge bargain
-      if (bot.cash - offer.wantCash + offer.giveCash < 60 && gain < loss * 1.35) {
+      if (bot.cash - (offer.wantCash || 0) + (offer.giveCash || 0) < 60 && gain < loss * 1.35) {
         return { accept: false, reason: "Saldoku menipis nih, takut kena pajak mendadak!" };
       }
 
@@ -279,6 +285,81 @@
         return { accept: true, reason: pick(QUIPS.tradeAccept) };
       }
       return { accept: false, reason: pick(QUIPS.tradeReject) };
+    },
+
+    // Proactive bot negotiation: occasionally proposes smart win-win deals to a human player!
+    considerProactiveTrade(engine, bot) {
+      const st = engine.state;
+      const level = st.rules.aiLevel || "licik";
+      if (level === "santuy" || st.roundNumber < 2) return null;
+      if (st.pendingTrade) return null;
+
+      // Cooldown so bots never feel spammy (at most once every 5 turns per bot)
+      if (bot._lastTradeTry && st.turnNumber - bot._lastTradeTry < 6) return null;
+      if (Math.random() > (level === "sultan" ? 0.34 : 0.24)) return null;
+
+      const humans = st.players.filter((p) => !p.bankrupt && !p.isBot && engine.isPlayerLocallyControlled(p));
+      if (!humans.length) return null;
+
+      // Look for a color group where bot has N-1 tiles and a human owns the final missing tile!
+      for (const groupId of Object.keys(GROUPS)) {
+        if (groupId === "rail" || groupId === "util") continue;
+        const info = countGroupOwnership(st, groupId, bot.id);
+        if (info.mine !== info.total - 1 || info.free > 0) continue;
+
+        const ids = getGroupTileIds(groupId);
+        const missingId = ids.find((id) => st.properties[id]?.ownerId !== bot.id);
+        if (missingId === undefined) continue;
+        const targetOwnerId = st.properties[missingId]?.ownerId;
+        const human = humans.find((h) => h.id === targetOwnerId);
+        if (!human) continue;
+        if (engine._groupHasBuildings(missingId)) continue;
+
+        // Build an attractive offer: check if bot has a loose tile that helps human, plus generous cash!
+        const botLoose = engine.getOwnedTileIds(bot.id).filter((id) => {
+          const t = TILES[id];
+          if (t.group === groupId) return false;
+          if (engine._groupHasBuildings(id)) return false;
+          if (t.type === "prop" && engine.hasMonopoly(bot.id, t.group)) return false;
+          return true;
+        });
+
+        let offerTile = null;
+        // Prefer giving a tile from a group human already has 1+ of
+        for (const tid of botLoose) {
+          const t = TILES[tid];
+          if (t.group && countGroupOwnership(st, t.group, human.id).mine > 0) {
+            offerTile = tid;
+            break;
+          }
+        }
+
+        const missingPrice = TILES[missingId].price;
+        const giveTiles = offerTile !== null ? [offerTile] : [];
+        const baseCash = offerTile !== null
+          ? Math.max(40, Math.round((missingPrice * 1.25 - TILES[offerTile].price) / 10) * 10)
+          : Math.round((missingPrice * 1.55) / 10) * 10;
+
+        if (bot.cash - baseCash < 140) continue;
+
+        const offer = {
+          fromId: bot.id,
+          toId: human.id,
+          giveTiles,
+          wantTiles: [missingId],
+          giveCash: Math.max(0, baseCash),
+          wantCash: 0,
+          giveJailCards: 0,
+          wantJailCards: 0,
+          botMessage: pick(MP.Data.BOT_BANTER.tradeOffer)
+        };
+
+        if (engine.validateTrade(offer).ok) {
+          bot._lastTradeTry = st.turnNumber;
+          return offer;
+        }
+      }
+      return null;
     }
   };
 

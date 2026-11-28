@@ -438,30 +438,116 @@
       starterProps: 0,
       freeParkingPot: false,
       auctions: true,
-      evenBuild: true
+      evenBuild: true,
+      worldEvents: false
     },
     express: {
       id: "express",
       name: "Kilat Nusantara",
-      desc: "Modal Rp1.500 jt · Mulai dengan 2 aset acak, aksi langsung panas!",
+      desc: "Modal Rp1.500 jt · 2 aset awal + Berita Nasional aktif!",
       startCash: 1500,
       goBonus: 200,
       starterProps: 2,
       freeParkingPot: true,
       auctions: true,
-      evenBuild: true
+      evenBuild: true,
+      worldEvents: true
     },
     sultan: {
       id: "sultan",
       name: "Sultan Chaos",
-      desc: "Modal Rp2.500 jt · Jackpot Rebahan aktif & bangun bebas tanpa syarat rata!",
+      desc: "Modal Rp2.500 jt · Jackpot, Berita Nasional & bangun bebas!",
       startCash: 2500,
       goBonus: 250,
       starterProps: 1,
       freeParkingPot: true,
       auctions: true,
-      evenBuild: false
+      evenBuild: false,
+      worldEvents: true
     }
+  };
+
+  // Dynamic Berita Nasional macro events (rotate every 4 rounds when enabled)
+  const WORLD_EVENTS = [
+    {
+      id: "inflasi",
+      icon: "🔥",
+      title: "Inflasi Properti & Cabai!",
+      desc: "Semua sewa Ruko & Menara Sultan melonjak +25% selama 2 putaran.",
+      badge: "Sewa Bangunan +25%",
+      duration: 2
+    },
+    {
+      id: "diskon_bangun",
+      icon: "🏗️",
+      title: "Subsidi Bahan Bangunan!",
+      desc: "Biaya membangun Ruko & Menara Sultan diskon 30% selama 2 putaran.",
+      badge: "Bangun -30%",
+      duration: 2
+    },
+    {
+      id: "gaji_13",
+      icon: "💸",
+      title: "Gaji ke-13 Resmi Cair!",
+      desc: "Melewati GAJI UMR mendapat bonus ekstra +Rp100 jt selama 2 putaran.",
+      badge: "GAJI +100jt",
+      duration: 2
+    },
+    {
+      id: "banjir_transport",
+      icon: "🚆",
+      title: "Macet Total & Lonjakan Tarif!",
+      desc: "Sewa seluruh Transportasi (KRL, Tol, Bandara, Whoosh) naik +50% selama 2 putaran.",
+      badge: "Transport +50%",
+      duration: 2
+    },
+    {
+      id: "operasi_kpk",
+      icon: "🚨",
+      title: "Operasi Tangkap Tangan Nasional!",
+      desc: "Pajak & denda KPK naik +50% selama 2 putaran (semua masuk Dana Rebahan!).",
+      badge: "Pajak/KPK +50%",
+      duration: 2
+    },
+    {
+      id: "resesi_ringan",
+      icon: "📉",
+      title: "Daya Beli Lesu Sementara",
+      desc: "Semua tarif sewa turun -20% selama 2 putaran — waktu pas untuk belanja aset!",
+      badge: "Semua Sewa -20%",
+      duration: 2
+    }
+  ];
+
+  // Persistent Lencana Sultan (Achievements)
+  const ACHIEVEMENTS = [
+    { id: "first_monopoly", icon: "👑", title: "Tuan Tanah Muda",     desc: "Lengkapi 1 set warna (Monopoli) pertamamu." },
+    { id: "first_hotel",    icon: "🏙️", title: "Raja Properti",       desc: "Bangun Menara Sultan 3D pertamamu." },
+    { id: "bargain_hunter", icon: "🔨", title: "Pemburu Diskon",      desc: "Menangkan lelang di bawah 75% harga pasar." },
+    { id: "jackpot_win",    icon: "😴", title: "Dewi Fortuna Rebahan", desc: "Menangkan Dana Rebahan Jackpot minimal Rp250 jt." },
+    { id: "ordal_escape",   icon: "🪪", title: "Jalur Orang Dalam",   desc: "Bebas dari KPK memakai Kartu Kenalan Orang Dalam." },
+    { id: "master_trader",  icon: "🤝", title: "Diplomat Ulung",      desc: "Selesaikan kesepakatan Tukar Guling yang sah." },
+    { id: "conglomerate",   icon: "💎", title: "Konglomerat Nusantara", desc: "Capai total Net Worth minimal Rp3.500 jt." },
+    { id: "champion",       icon: "🏆", title: "Sultan Abadi",        desc: "Menangkan satu permainan penuh Monopoli Nusantara." }
+  ];
+
+  const THEMES = [
+    { id: "dark",   name: "Malam Jakarta", icon: "🌙" },
+    { id: "light",  name: "Siang Kertas",  icon: "☀️" },
+    { id: "sunset", name: "Senja Bali",    icon: "🌅" }
+  ];
+
+  const BOT_BANTER = {
+    bigRentPaid: ["Aduh dompetku!", "Sewa rasa cicilan KPR!", "Besok kubalas!"],
+    bigRentGot:  ["Cuan mengalir deras!", "Terima kasih donasinya!", "Alhamdulillah cair!"],
+    jail:        ["Cuma koordinasi kok!", "Saya difitnah netizen!", "Mana pengacara saya?!"],
+    monopoly:    ["Siap-siap bangun Ruko!", "Set lengkap, saatnya panen!", "Wilayah ini milikku!"],
+    auctionWin:  ["Harga miring, sikat!", "Lumayan dapat diskon!", "Lelang dimenangkan!"],
+    tradeOffer:  [
+      "Yuk tukar guling — sama-sama cuan nih!",
+      "Saya ada penawaran menarik, coba cek dulu!",
+      "Biar cepat jadi Sultan, mau deal ini nggak?"
+    ]
   };
 
   const AI_LEVELS = {
@@ -607,6 +693,10 @@
     PLAYER_COLORS,
     BOT_ROSTER,
     PRESETS,
+    WORLD_EVENTS,
+    ACHIEVEMENTS,
+    THEMES,
+    BOT_BANTER,
     AI_LEVELS,
     MOTTOS,
     QUIPS,

@@ -56,6 +56,9 @@
         rolledDoubles: false,
         freeParkingPot: 0,
         speedMult: 1,
+        autoEndTurn: false,
+        worldEvent: null,
+        wealthHistory: [],
         statusText: "Siap-siap, gaji UMR menanti.",
         rules: Object.assign({ aiLevel: "licik", mode: "solo" }, PRESETS.classic),
         players: [],
@@ -72,6 +75,7 @@
     }
 
     _notify(event) {
+      this._syncLeaderCrown();
       if (this.board) this.board.syncState(this.state);
       if (this.hooks.onUpdate) this.hooks.onUpdate(this.state, event || null);
       if (this.hooks.onBroadcast && !this.isRemoteGuest) {
@@ -80,8 +84,118 @@
       this._maybeAutoSave();
     }
 
+    _syncLeaderCrown() {
+      if (!this.state.started || !this.state.players.length) return;
+      const alive = this.state.players.filter((p) => !p.bankrupt);
+      if (!alive.length) return;
+      let best = alive[0];
+      let bestW = this.calcNetWorth(best);
+      let tied = false;
+      for (let i = 1; i < alive.length; i++) {
+        const w = this.calcNetWorth(alive[i]);
+        if (w > bestW) {
+          best = alive[i];
+          bestW = w;
+          tied = false;
+        } else if (w === bestW) {
+          tied = true;
+        }
+      }
+      if (this.board) this.board.setLeaderId(tied ? -1 : best.id);
+      // Check Conglomerate achievement for any human >= Rp3.500 jt Net Worth
+      alive.forEach((p) => {
+        if (!p.isBot && this.isPlayerLocallyControlled(p) && this.calcNetWorth(p) >= 3500) {
+          this.unlockAchievement("conglomerate");
+        }
+      });
+    }
+
+    unlockAchievement(id) {
+      if (!MP.Achievements) return;
+      const ach = MP.Achievements.unlock(id);
+      if (ach) {
+        MP.Audio.achievement();
+        this._toast(`🏅 Lencana Terbuka: ${ach.title}!`, ach.desc, "gold");
+      }
+    }
+
     _toast(title, subtitle, tone) {
       if (this.hooks.onToast) this.hooks.onToast(title, subtitle, tone || "gold");
+    }
+
+    _banner(icon, title, subtitle, tone) {
+      if (this.hooks.onBanner) this.hooks.onBanner(icon, title, subtitle, tone || "gold");
+    }
+
+    _diceCallout(d1, d2, isDoubles) {
+      if (this.hooks.onDiceResult) this.hooks.onDiceResult(d1, d2, isDoubles);
+    }
+
+    _recordWealthSnapshot() {
+      if (!this.state.players.length) return;
+      const values = {};
+      this.state.players.forEach((p) => {
+        values[p.id] = p.bankrupt ? 0 : this.calcNetWorth(p);
+      });
+      this.state.wealthHistory = this.state.wealthHistory || [];
+      const last = this.state.wealthHistory[this.state.wealthHistory.length - 1];
+      if (last && last.round === this.state.roundNumber) {
+        last.values = values;
+      } else {
+        this.state.wealthHistory.push({ round: this.state.roundNumber, values });
+        if (this.state.wealthHistory.length > 30) this.state.wealthHistory.shift();
+      }
+    }
+
+    _maybeRotateWorldEvent() {
+      if (!this.state.rules.worldEvents) return;
+      if (this.state.worldEvent) {
+        this.state.worldEvent.roundsLeft--;
+        if (this.state.worldEvent.roundsLeft <= 0) {
+          this.addLog(`📰 Berita <b>${this.state.worldEvent.title}</b> telah berakhir. Kondisi kembali normal.`, "info");
+          this.state.worldEvent = null;
+        }
+      }
+      // Trigger a fresh Berita Nasional on round 3, 7, 11, 15...
+      if (!this.state.worldEvent && this.state.roundNumber >= 3 && (this.state.roundNumber - 3) % 4 === 0) {
+        const ev = pick(MP.Data.WORLD_EVENTS);
+        this.state.worldEvent = {
+          id: ev.id,
+          icon: ev.icon,
+          title: ev.title,
+          desc: ev.desc,
+          badge: ev.badge,
+          roundsLeft: ev.duration
+        };
+        MP.Audio.breakingNews();
+        this.addLog(`📰 <b>BERITA NASIONAL: ${ev.title}</b> ${ev.desc}`, "card");
+        this._banner(ev.icon, "BERITA NASIONAL", `${ev.title} (${ev.badge})`, "gold");
+      }
+    }
+
+    getHouseCost(groupId) {
+      const grp = GROUPS[groupId];
+      if (!grp || !grp.houseCost) return 0;
+      if (this.state.worldEvent?.id === "diskon_bangun") {
+        return Math.max(25, Math.round((grp.houseCost * 0.7) / 5) * 5);
+      }
+      return grp.houseCost;
+    }
+
+    getGoBonus() {
+      const base = this.state.rules.goBonus || 200;
+      return this.state.worldEvent?.id === "gaji_13" ? base + 100 : base;
+    }
+
+    getTaxAmount(baseAmount) {
+      return this.state.worldEvent?.id === "operasi_kpk"
+        ? Math.round((baseAmount * 1.5) / 5) * 5
+        : baseAmount;
+    }
+
+    setAutoEndTurn(on) {
+      this.state.autoEndTurn = !!on;
+      this._notify();
     }
 
     _sleep(ms) {
@@ -123,7 +237,7 @@
       if (this.state.rules.mode === "online") {
         return player.peerId === this.localPeerId;
       }
-      return true; // Solo or Pass & Play: all non-bot players controlled on this screen
+      return true;
     }
 
     hasMonopoly(playerId, groupId) {
@@ -155,27 +269,36 @@
       const ps = this.state.properties[tileId];
       if (!t || !ps || ps.ownerId === null || ps.mortgaged) return 0;
 
+      const evId = this.state.worldEvent?.id;
+      let val = 0;
+
       if (t.type === "rail") {
         const ownedCount = this.countOwnedInGroup(ps.ownerId, "rail");
         const base = [0, 25, 50, 100, 200][Math.min(4, ownedCount)] || 25;
-        return opts && opts.railDouble ? base * 2 : base;
-      }
-      if (t.type === "util") {
+        val = opts && opts.railDouble ? base * 2 : base;
+        if (evId === "banjir_transport") val = Math.round(val * 1.5);
+      } else if (t.type === "util") {
         const ownedCount = this.countOwnedInGroup(ps.ownerId, "util");
         const sum = diceSum || this.state.lastDice[0] + this.state.lastDice[1] || 7;
         const mult = ownedCount >= 2 || (opts && opts.utilTenX) ? 10 : 4;
-        return sum * mult;
-      }
-      if (t.type === "prop") {
+        val = sum * mult;
+      } else if (t.type === "prop") {
         const houses = ps.houses || 0;
-        if (houses > 0) return t.rents[Math.min(5, houses)];
-        const mono = this.hasMonopoly(ps.ownerId, t.group);
-        // Monopoly doubles base rent only if none in group is mortgaged
-        const groupIds = getGroupTileIds(t.group);
-        const anyMort = groupIds.some((id) => this.state.properties[id]?.mortgaged);
-        return mono && !anyMort ? t.rents[0] * 2 : t.rents[0];
+        if (houses > 0) {
+          val = t.rents[Math.min(5, houses)];
+          if (evId === "inflasi") val = Math.round(val * 1.25);
+        } else {
+          const mono = this.hasMonopoly(ps.ownerId, t.group);
+          const groupIds = getGroupTileIds(t.group);
+          const anyMort = groupIds.some((id) => this.state.properties[id]?.mortgaged);
+          val = mono && !anyMort ? t.rents[0] * 2 : t.rents[0];
+        }
       }
-      return 0;
+
+      if (evId === "resesi_ringan" && val > 0) {
+        val = Math.max(2, Math.round(val * 0.8));
+      }
+      return val;
     }
 
     calcNetWorth(player) {
@@ -211,7 +334,6 @@
       if (!t || t.type !== "prop" || !ps || ps.ownerId !== playerId || !p) {
         return { ok: false, reason: "Bukan properti milikmu." };
       }
-      const grp = GROUPS[t.group];
       if (!this.hasMonopoly(playerId, t.group)) {
         return { ok: false, reason: "Kuasai seluruh set warna ini dulu." };
       }
@@ -219,19 +341,21 @@
       if (groupIds.some((id) => this.state.properties[id]?.mortgaged)) {
         return { ok: false, reason: "Tebus semua properti gadai di set ini dulu." };
       }
-      if ((ps.houses || 0) >= 5) {
+      const curH = ps.houses || 0;
+      if (curH >= 5) {
         return { ok: false, reason: "Sudah mencapai Menara Sultan (maksimal)." };
       }
       if (this.state.rules.evenBuild) {
         const minH = Math.min(...groupIds.map((id) => this.state.properties[id]?.houses || 0));
-        if ((ps.houses || 0) > minH) {
+        if (curH > minH) {
           return { ok: false, reason: "Bangun merata di seluruh set warna ini." };
         }
       }
-      if (p.cash < grp.houseCost) {
-        return { ok: false, reason: `Butuh ${formatMoney(grp.houseCost)}.` };
+      const cost = this.getHouseCost(t.group);
+      if (p.cash < cost) {
+        return { ok: false, reason: `Butuh ${formatMoney(cost)}.` };
       }
-      return { ok: true, cost: grp.houseCost };
+      return { ok: true, cost, nextRent: t.rents[Math.min(5, curH + 1)] };
     }
 
     canSellBuildingOn(playerId, tileId) {
@@ -321,13 +445,15 @@
         freeParkingPot:
           typeof config.freeParkingPot === "boolean" ? config.freeParkingPot : preset.freeParkingPot,
         auctions: typeof config.auctions === "boolean" ? config.auctions : preset.auctions,
-        evenBuild: typeof config.evenBuild === "boolean" ? config.evenBuild : preset.evenBuild
+        evenBuild: typeof config.evenBuild === "boolean" ? config.evenBuild : preset.evenBuild,
+        worldEvents: typeof config.worldEvents === "boolean" ? config.worldEvents : !!preset.worldEvents
       };
 
       const st = this._createEmptyState();
       st.started = true;
       st.rules = rules;
       st.speedMult = this.state.speedMult || 1;
+      st.autoEndTurn = !!this.state.autoEndTurn;
       st.chanceDeck = shuffle(CHANCE_CARDS.map((c) => c.id));
       st.chestDeck = shuffle(CHEST_CARDS.map((c) => c.id));
 
@@ -396,6 +522,7 @@
       }
 
       this.state = st;
+      this._recordWealthSnapshot();
       this.addLog(
         `🇮🇩 Permainan dimulai! Modal awal <b>${formatMoney(rules.startCash)}</b> · Mode <b>${preset.name}</b>.`,
         "info"
@@ -584,17 +711,18 @@
     async payJailBail() {
       const p = this.getCurrentPlayer();
       if (!p || !p.inJail || this.state.phase !== "AWAIT_JAIL") return;
-      if (p.cash < 50) {
-        this._toast("Saldo Kurang", "Butuh Rp50 jt untuk membayar jaminan KPK.", "crimson");
+      const bail = this.getTaxAmount(50);
+      if (p.cash < bail) {
+        this._toast("Saldo Kurang", `Butuh ${formatMoney(bail)} untuk membayar jaminan KPK.`, "crimson");
         return;
       }
 
-      this._chargeDirect(p, 50, null, { toPot: true });
+      this._chargeDirect(p, bail, null, { toPot: true });
       p.inJail = false;
       p.jailTurns = 0;
       MP.Audio.cashOut(false);
-      this.addLog(`💼 <b>${p.name}</b> membayar uang jaminan <b>Rp50 jt</b> dan bebas dari KPK.`, "jail");
-      this._toast("Bebas dari KPK!", `${p.name} bayar jaminan Rp50 jt.`, "jade");
+      this.addLog(`💼 <b>${p.name}</b> membayar uang jaminan <b>${formatMoney(bail)}</b> dan bebas dari KPK.`, "jail");
+      this._toast("Bebas dari KPK!", `${p.name} bayar jaminan ${formatMoney(bail)}.`, "jade");
 
       this.state.phase = "AWAIT_ROLL";
       this.state.statusText = `${p.name} bebas! Sekarang lempar dadu.`;
@@ -614,6 +742,7 @@
       p.inJail = false;
       p.jailTurns = 0;
       MP.Audio.cardFlip();
+      if (!p.isBot && this.isPlayerLocallyControlled(p)) this.unlockAchievement("ordal_escape");
       this.addLog(`🪪 <b>${p.name}</b> memakai <b>Kartu Kenalan Orang Dalam</b>! Langsung melenggang keluar KPK.`, "card");
       this._toast("Orang Dalam Beraksi!", `${p.name} bebas KPK gratis.`, "jade");
 
@@ -657,6 +786,7 @@
       }
       if (token !== this.sessionToken || this.state.gameOver) return;
 
+      this._diceCallout(d1, d2, isDoubles);
       if (isDoubles) p.stats.doublesRolled++;
 
       // Case 1: Rolling inside KPK Jail
@@ -675,16 +805,15 @@
 
         p.jailTurns++;
         if (p.jailTurns >= 3) {
-          // 3rd failed roll -> must pay Rp50 jt bail and move!
+          const bail = this.getTaxAmount(50);
           this.addLog(
-            `⚖️ <b>${p.name}</b> melempar <b>${d1}+${d2}</b> (gagal ke-3). Wajib bayar jaminan <b>Rp50 jt</b> dan keluar KPK.`,
+            `⚖️ <b>${p.name}</b> melempar <b>${d1}+${d2}</b> (gagal ke-3). Wajib bayar jaminan <b>${formatMoney(bail)}</b> dan keluar KPK.`,
             "jail"
           );
-          const survived = await this._chargePlayer(p, 50, null, { toPot: true });
+          const survived = await this._chargePlayer(p, bail, null, { toPot: true });
           if (token !== this.sessionToken || this.state.gameOver) return;
           if (!survived) return;
           if (this.state.phase === "DEBT_RESCUE") {
-            // Will resume after debt rescue; exit jail cleanly first
             p.inJail = false;
             p.jailTurns = 0;
             this.state.pendingDebt.resumeMove = sum;
@@ -763,13 +892,14 @@
         if (this.board) this.board.spawnLandingRing(nextPos, player.color);
 
         if (dir > 0 && nextPos === 0) {
-          this._creditPlayer(player, this.state.rules.goBonus);
+          const goAmt = this.getGoBonus();
+          this._creditPlayer(player, goAmt);
           MP.Audio.cashIn();
           this.addLog(
-            `🏁 <b>${player.name}</b> melewati <b>GAJI UMR</b> +${formatMoney(this.state.rules.goBonus)}.`,
+            `🏁 <b>${player.name}</b> melewati <b>GAJI UMR</b> +${formatMoney(goAmt)}.`,
             "income"
           );
-          this._toast("Gaji UMR Cair!", `${player.name} +${formatMoney(this.state.rules.goBonus)}`, "jade");
+          this._toast("Gaji UMR Cair!", `${player.name} +${formatMoney(goAmt)}`, "jade");
           this._notify();
         }
       }
@@ -800,10 +930,11 @@
       if (this.board) this.board.spawnLandingRing(targetTile, player.color);
 
       if (passedGo || (collectGo && targetTile === 0)) {
-        this._creditPlayer(player, this.state.rules.goBonus);
+        const goAmt = this.getGoBonus();
+        this._creditPlayer(player, goAmt);
         MP.Audio.cashIn();
         this.addLog(
-          `🏁 <b>${player.name}</b> mengklaim <b>GAJI UMR</b> +${formatMoney(this.state.rules.goBonus)}.`,
+          `🏁 <b>${player.name}</b> mengklaim <b>GAJI UMR</b> +${formatMoney(goAmt)}.`,
           "income"
         );
       }
@@ -817,8 +948,16 @@
       player.jailTurns = 0;
       player.stats.jailVisits++;
       MP.Audio.jail();
-      if (this.board) this.board.shake(0.28);
+      if (this.board) {
+        this.board.shake(0.28);
+        this.board.triggerSiren(3.5);
+        this.board.focusTile(10, 1900);
+      }
+      this._banner("🚨", "DIPANGGIL KPK!", `${player.name} langsung digiring ke ruang pemeriksaan`, "crimson");
       await this._jumpToTile(player, 10, false);
+      if (player.isBot && this.board) {
+        this.board.spawnSpeech(pick(MP.Data.BOT_BANTER.jail), player.color, 10);
+      }
       this._notify();
     }
 
@@ -868,9 +1007,14 @@
             `💸 <b>${player.name}</b> bayar sewa <b>${formatMoney(rent)}</b> ke <b>${owner.name}</b> (${tile.name}). ${pick(QUIPS.rent)}`,
             "expense"
           );
-          if (rent >= 150) {
+          if (rent >= 140) {
             this._toast(`Sewa Sultan! -${formatMoney(rent)}`, `${player.name} bayar ke ${owner.name}`, "crimson");
-            if (this.board) this.board.shake(0.18);
+            if (this.board) {
+              this.board.shake(0.18);
+              this.board.focusTile(player.pos, 1500);
+              if (player.isBot) this.board.spawnSpeech(pick(MP.Data.BOT_BANTER.bigRentPaid), player.color, player.pos);
+              else if (owner.isBot) this.board.spawnSpeech(pick(MP.Data.BOT_BANTER.bigRentGot), owner.color, owner.pos);
+            }
           }
 
           player.stats.rentPaid += rent;
@@ -889,7 +1033,7 @@
       }
 
       if (tile.type === "tax") {
-        const amt = tile.price;
+        const amt = this.getTaxAmount(tile.price);
         player.stats.taxPaid += amt;
         this.addLog(
           `🧾 <b>${player.name}</b> kena <b>${tile.name}</b> sebesar <b>${formatMoney(amt)}</b>.${this.state.rules.freeParkingPot ? " Masuk ke Dana Rebahan!" : ""}`,
@@ -927,14 +1071,18 @@
           this._creditPlayer(player, prize);
           MP.Audio.jackpot();
           if (this.board) {
-            this.board.spawnConfetti(55);
+            this.board.spawnConfetti(60);
             this.board.shake(0.14);
+            this.board.focusTile(20, 1700);
+          }
+          if (!player.isBot && this.isPlayerLocallyControlled(player) && prize >= 250) {
+            this.unlockAchievement("jackpot_win");
           }
           this.addLog(
             `🎉 JACKPOT REBAHAN! <b>${player.name}</b> memborong Dana Rebahan sebesar <b>${formatMoney(prize)}</b>!`,
             "income"
           );
-          this._toast("JACKPOT REBAHAN!", `${player.name} menang ${formatMoney(prize)}!`, "gold");
+          this._banner("🎉", "JACKPOT REBAHAN!", `${player.name} memborong ${formatMoney(prize)}`, "gold");
           this._notify({ type: "confetti" });
         } else {
           this.addLog(`😴 <b>${player.name}</b> rebahan santai. Produktivitas nasional turun 0,1%.`, "info");
@@ -971,12 +1119,17 @@
       const completedMonopoly = t.type === "prop" && this.hasMonopoly(p.id, t.group);
       if (completedMonopoly) {
         MP.Audio.monopoly();
-        if (this.board) this.board.spawnConfetti(48);
+        if (this.board) {
+          this.board.spawnConfetti(52);
+          this.board.focusTile(tileId, 1600);
+          if (p.isBot) this.board.spawnSpeech(pick(MP.Data.BOT_BANTER.monopoly), p.color, tileId);
+        }
+        if (!p.isBot && this.isPlayerLocallyControlled(p)) this.unlockAchievement("first_monopoly");
         this.addLog(
           `👑 MONOPOLI KOMPLIT! <b>${p.name}</b> menguasai seluruh set <b>${GROUPS[t.group].name}</b>! Kini bisa bangun Ruko!`,
           "build"
         );
-        this._toast("MONOPOLI KOMPLIT!", `${p.name} kuasai set ${GROUPS[t.group].name}!`, "gold");
+        this._banner("👑", "MONOPOLI KOMPLIT!", `${p.name} menguasai penuh set ${GROUPS[t.group].name}`, "gold");
       } else {
         MP.Audio.buy();
         this.addLog(
@@ -1167,12 +1320,21 @@
         winner.stats.propertiesBought++;
         winner.stats.auctionsWon++;
 
+        if (!winner.isBot && this.isPlayerLocallyControlled(winner) && auc.currentBid <= t.price * 0.75) {
+          this.unlockAchievement("bargain_hunter");
+        }
+
         const mono = t.type === "prop" && this.hasMonopoly(winner.id, t.group);
         if (mono) {
           MP.Audio.monopoly();
-          if (this.board) this.board.spawnConfetti(45);
+          if (this.board) this.board.spawnConfetti(48);
+          if (!winner.isBot && this.isPlayerLocallyControlled(winner)) this.unlockAchievement("first_monopoly");
+          this._banner("👑", "MONOPOLI LELANG!", `${winner.name} lengkapi set ${GROUPS[t.group].name}`, "gold");
         } else {
           MP.Audio.buy();
+        }
+        if (winner.isBot && this.board) {
+          this.board.spawnSpeech(pick(MP.Data.BOT_BANTER.auctionWin), winner.color, winner.pos);
         }
         this.addLog(
           `🔨 TOK! <b>${winner.name}</b> memenangkan lelang <b>${t.name}</b> seharga <b>${formatMoney(auc.currentBid)}</b>!`,
@@ -1506,10 +1668,15 @@
       this.state.winnerId = winner.id;
       this.state.phase = "GAME_OVER";
       this.state.statusText = `🏆 ${winner.name} resmi jadi Sultan Nusantara!`;
+      this._recordWealthSnapshot();
       GameEngine.clearSavedState();
 
+      if (!winner.isBot && this.isPlayerLocallyControlled(winner)) {
+        this.unlockAchievement("champion");
+      }
+
       MP.Audio.victory();
-      if (this.board) this.board.spawnConfetti(110);
+      if (this.board) this.board.spawnConfetti(120);
       this._notify({ type: "confetti" });
 
       if (this.hooks.onVictory) this.hooks.onVictory(this.state);
@@ -1537,10 +1704,32 @@
 
       if (player.isBot) {
         this._botPostRoll();
+      } else if (
+        this.state.autoEndTurn &&
+        !this.state.rolledDoubles &&
+        !this.state.pendingTrade &&
+        !this.hasAnyBuildableTile(player.id) &&
+        this.isPlayerLocallyControlled(player)
+      ) {
+        const token = this.sessionToken;
+        const turnSnap = this.state.turnNumber;
+        this._sleep(920).then((ok) => {
+          if (
+            ok &&
+            token === this.sessionToken &&
+            !this.state.gameOver &&
+            this.state.turnNumber === turnSnap &&
+            this.state.phase === "POST_ROLL" &&
+            !this.state.pendingTrade &&
+            !this.state.rolledDoubles
+          ) {
+            this.endTurn();
+          }
+        });
       }
     }
 
-    async _botPostRoll() {
+    async _botPostRoll(skipTrade) {
       const token = this.sessionToken;
       const p = this.getCurrentPlayer();
       if (!p || !p.isBot || this.state.gameOver || this.state.phase !== "POST_ROLL") return;
@@ -1551,6 +1740,18 @@
         if (!ok || token !== this.sessionToken || this.state.gameOver) return;
         if (act.type === "unmortgage") this.unmortgageProperty(p.id, act.tileId, true);
         else if (act.type === "build") this.buildOnProperty(p.id, act.tileId, true);
+      }
+
+      // Proactive AI negotiation offer (smart cooldown, pauses cleanly until human replies)
+      if (!skipTrade && !this.state.pendingTrade && this.state.rules.mode !== "online") {
+        const offer = MP.AI.considerProactiveTrade(this, p);
+        if (offer) {
+          this.state.pendingTrade = Object.assign({ id: Date.now(), resumeBotAfter: true }, offer);
+          MP.Audio.tradeOffer();
+          if (this.board) this.board.spawnSpeech(offer.botMessage, p.color, p.pos);
+          this._notify({ type: "tradeOffer" });
+          return;
+        }
       }
 
       const ok = await this._sleep(520);
@@ -1568,8 +1769,6 @@
       if (this.state.phase !== "POST_ROLL") return;
       const p = this.getCurrentPlayer();
       if (this.state.rolledDoubles && p && !p.inJail && !p.bankrupt) {
-        // If player had doubles, clicking roll uses rollDice(); endTurn shouldn't skip required doubles unless they want to?
-        // Standard Monopoly: doubles MUST roll again. Keep UI button as "Lempar Lagi (Kembar!)"!
         return;
       }
       this._advanceToNextPlayer();
@@ -1583,7 +1782,11 @@
         next = (next + 1) % n;
         guard++;
       }
-      if (next <= this.state.currentIdx) this.state.roundNumber++;
+      if (next <= this.state.currentIdx) {
+        this.state.roundNumber++;
+        this._recordWealthSnapshot();
+        this._maybeRotateWorldEvent();
+      }
       this.state.currentIdx = next;
       this.state.turnNumber++;
       this.beginTurn();
@@ -1608,15 +1811,23 @@
       const isHotel = ps.houses >= 5;
       MP.Audio.build(isHotel);
       this._fxCash(p, -check.cost);
-      if (isHotel && this.board) this.board.spawnConfetti(36);
+      if (isHotel && this.board) {
+        this.board.spawnConfetti(42);
+        this.board.focusTile(tileId, 1600);
+      }
+      if (isHotel && !p.isBot && this.isPlayerLocallyControlled(p)) {
+        this.unlockAchievement("first_hotel");
+      }
 
       const label = isHotel ? "Menara Sultan 🏙️" : `Ruko Lv.${ps.houses} 🏠`;
       this.addLog(
         `🏗️ <b>${p.name}</b> membangun <b>${label}</b> di <b>${t.name}</b> (-${formatMoney(check.cost)}).`,
         "build"
       );
-      if (!silentToast) {
-        this._toast(isHotel ? "Menara Sultan Berdiri!" : "Ruko Dibangun!", `${t.name} → ${label}`, "gold");
+      if (isHotel) {
+        this._banner("🏙️", "MENARA SULTAN BERDIRI!", `${p.name} bangun Menara megah di ${t.name}`, "gold");
+      } else if (!silentToast) {
+        this._toast("Ruko Dibangun!", `${t.name} → ${label}`, "gold");
       }
       this._notify();
       return true;
@@ -1706,7 +1917,6 @@
         giveTiles.length + wantTiles.length + offer.giveCash + offer.wantCash + (offer.giveJailCards || 0) + (offer.wantJailCards || 0) > 0;
       if (!hasAnything) return { ok: false, reason: "Pilih minimal satu aset atau uang untuk ditukar." };
 
-      // Cannot trade properties in a color group that currently has buildings
       for (const id of giveTiles) {
         const ps = this.state.properties[id];
         if (!ps || ps.ownerId !== from.id) return { ok: false, reason: "Properti bukan milikmu." };
@@ -1740,23 +1950,24 @@
         if (evalRes.accept) {
           this._executeTrade(offer);
           this._toast(`${to.name} Sepakat!`, evalRes.reason, "jade");
+          if (offer.resumeBotAfter) this._botPostRoll(true);
           return { ok: true, accepted: true, reason: evalRes.reason };
         }
         MP.Audio.cashOut(false);
         this.addLog(`🤝 ${to.name} menolak tukar guling: “${evalRes.reason}”`, "info");
         this._toast(`${to.name} Menolak`, evalRes.reason, "crimson");
         this._notify();
+        if (offer.resumeBotAfter) this._botPostRoll(true);
         return { ok: true, accepted: false, reason: evalRes.reason };
       }
 
-      // Human-to-Human trade (Pass & Play or Online)
       this.state.pendingTrade = Object.assign({ id: Date.now() }, offer);
-      MP.Audio.cardFlip();
+      MP.Audio.tradeOffer();
       this._notify({ type: "tradeOffer" });
       return { ok: true, pending: true };
     }
 
-    respondPendingTrade(accept) {
+    respondPendingTrade(accept, skipResume) {
       const offer = this.state.pendingTrade;
       if (!offer) return;
       this.state.pendingTrade = null;
@@ -1765,11 +1976,17 @@
       if (accept && this.validateTrade(offer).ok) {
         this._executeTrade(offer);
         this._toast("Tukar Guling Sah!", `${to.name} menerima kesepakatan.`, "jade");
-      } else {
+      } else if (!skipResume) {
         MP.Audio.cashOut(false);
         this.addLog(`🤝 <b>${to ? to.name : "Lawan"}</b> menolak penawaran tukar guling.`, "info");
         this._toast("Tawaran Ditolak", `${to ? to.name : "Lawan"} tidak sepakat.`, "crimson");
         this._notify();
+      } else {
+        this._notify();
+      }
+
+      if (offer.resumeBotAfter && !skipResume) {
+        this._botPostRoll(true);
       }
     }
 
@@ -1800,6 +2017,13 @@
       from.stats.tradesCompleted++;
       to.stats.tradesCompleted++;
 
+      if (
+        (!from.isBot && this.isPlayerLocallyControlled(from)) ||
+        (!to.isBot && this.isPlayerLocallyControlled(to))
+      ) {
+        this.unlockAchievement("master_trader");
+      }
+
       MP.Audio.monopoly();
       const gNames = (offer.giveTiles || []).map((id) => TILES[id].short);
       if (offer.giveCash) gNames.push(formatMoney(offer.giveCash));
@@ -1823,7 +2047,6 @@
       const actor = this.state.players.find((p) => p.peerId === peerId && !p.bankrupt);
       if (!actor) return;
 
-      // Actions anyone can take during Auction or Trade response
       if (action === "auctionBid") {
         this.placeAuctionBid(actor.id, payload?.amount || 0);
         return;
@@ -1837,7 +2060,6 @@
         return;
       }
 
-      // Property management allowed for own assets on own turn (or debt rescue)
       const cur = this.getCurrentPlayer();
       const isTurnOwner = cur && cur.id === actor.id;
       if (!isTurnOwner) return;
@@ -1863,5 +2085,43 @@
     }
   }
 
+  // Persistent Lencana Sultan Achievements Store
+  const ACH_KEY = "mn_achievements_v1";
+  const Achievements = {
+    _load() {
+      try {
+        const raw = localStorage.getItem(ACH_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (_) {
+        return {};
+      }
+    },
+    _save(map) {
+      try {
+        localStorage.setItem(ACH_KEY, JSON.stringify(map));
+      } catch (_) {}
+    },
+    getUnlockedMap() {
+      return this._load();
+    },
+    isUnlocked(id) {
+      return !!this._load()[id];
+    },
+    unlock(id) {
+      const def = (MP.Data.ACHIEVEMENTS || []).find((a) => a.id === id);
+      if (!def) return null;
+      const map = this._load();
+      if (map[id]) return null;
+      map[id] = Date.now();
+      this._save(map);
+      return def;
+    },
+    count() {
+      const map = this._load();
+      return (MP.Data.ACHIEVEMENTS || []).filter((a) => map[a.id]).length;
+    }
+  };
+
+  MP.Achievements = Achievements;
   MP.GameEngine = GameEngine;
 })(window);
